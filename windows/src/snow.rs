@@ -161,6 +161,8 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
     let mut picture_layer: Option<DesktopLayer> = None;
     // The snowball fight's room, while this player is in one.
     let mut room = snowpuff_core::snowman::room::Room::default();
+    // Fork addition: when the snowplow last set out, in seconds since the loop started.
+    let mut plow_sent_at = 0.0f64;
     let mut opening: Option<fight::Opening> = None;
     let mut room_shown = 0;
     let mut chores_at = 0;
@@ -661,7 +663,7 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
             }
             pass_snow(&mut screens, &tracker, now);
             let seconds = clock.seconds(now - started);
-            let fighting = settings.fights();
+            let fighting = settings.fights() && crate::extra::get().wallpaper_snowman;
             // The room: going on opening it once the site has answered, what the network said, the throws others made.
             if let Some(waiting) = &opening
                 && fight::go_on(waiting, &mut room)
@@ -690,6 +692,21 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                 if screens.iter_mut().any(|screen| screen.click_picture(point, seconds)) && settings.fight_throws < 3 {
                     settings.fight_throws += 1;
                     prefs::keep_fight_throws(settings.fight_throws);
+                }
+            }
+            // Fork addition: the snowplow, on its rounds or sent by hand.
+            {
+                let extra = crate::extra::get();
+                let due = extra.plow_interval > 0
+                    && seconds - plow_sent_at >= 60.0 * crate::extra::PLOW_MINUTES[(extra.plow_interval as usize - 1).min(2)] as f64;
+                if crate::extra::take_plow_request() || due {
+                    plow_sent_at = seconds;
+                    let woke = Clock::now();
+                    for screen in &mut screens {
+                        if !screen.hidden() && screen.simulation.send_plow(extra.plow_windows, 1.0) {
+                            screen.wake(woke);
+                        }
+                    }
                 }
             }
             // Fork addition: Ctrl-clicks on the snow build snowmen.

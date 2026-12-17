@@ -46,6 +46,26 @@ pub struct Extra {
     pub snowmen: bool,
     /// Their size: 0 small, 1 medium, 2 large.
     pub snowman_size: u32,
+    /// The snowman standing in the wallpaper's picture for a snowball fight, while it is read for depth.
+    pub wallpaper_snowman: bool,
+    /// How often the snowplow comes: 0 never, then every `PLOW_MINUTES` minutes.
+    pub plow_interval: u32,
+    /// The snowplow clears the windows too, not only the bottom of the screen.
+    pub plow_windows: bool,
+}
+
+/// Minutes between the snowplow's rounds, for `plow_interval` 1 and up.
+pub const PLOW_MINUTES: [u32; 3] = [10, 30, 60];
+
+/// Set when the snowplow is sent out by hand, from the menu or Ctrl+Alt+P.
+static PLOW_NOW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn request_plow() {
+    PLOW_NOW.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn take_plow_request() -> bool {
+    PLOW_NOW.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// What `snowman_size` scales a snowman by.
@@ -53,7 +73,7 @@ pub fn snowman_scale(size: u32) -> f32 {
     [0.72, 1.0, 1.4][size.min(2) as usize]
 }
 
-const NAMES: [&str; 21] = [
+const NAMES: [&str; 24] = [
     "icicles",
     "warmGlow",
     "puff",
@@ -75,6 +95,9 @@ const NAMES: [&str; 21] = [
     "seenVersion",
     "buildSnowmen",
     "snowmanSize",
+    "wallpaperSnowman",
+    "plowInterval",
+    "plowWindows",
 ];
 
 impl Extra {
@@ -104,10 +127,13 @@ impl Extra {
             seen_version: read("seenVersion").unwrap_or(0),
             snowmen: on("buildSnowmen"),
             snowman_size: read("snowmanSize").unwrap_or(1).min(2),
+            wallpaper_snowman: on("wallpaperSnowman"),
+            plow_interval: read("plowInterval").unwrap_or(1).min(3),
+            plow_windows: on("plowWindows"),
         }
     }
 
-    fn values(&self) -> [u32; 21] {
+    fn values(&self) -> [u32; 24] {
         [
             self.icicles as u32,
             self.warm_glow as u32,
@@ -130,6 +156,9 @@ impl Extra {
             self.seen_version,
             self.snowmen as u32,
             self.snowman_size,
+            self.wallpaper_snowman as u32,
+            self.plow_interval,
+            self.plow_windows as u32,
         ]
     }
 

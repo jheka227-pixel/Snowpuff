@@ -179,7 +179,7 @@ fn migrate_from_snowpuff_1_3() {
 
 /// Every setting is also kept in `%APPDATA%\Snowpuff\settings.json`, which uninstalling leaves in place: Snowpuff
 /// installed again starts with what was chosen before.
-const FILE_NAMES: [&str; 44] = [
+const FILE_NAMES: [&str; 47] = [
     "intensity",
     "settleGround",
     "meltSnow",
@@ -224,6 +224,9 @@ const FILE_NAMES: [&str; 44] = [
     "fightThrows",
     "buildSnowmen",
     "snowmanSize",
+    "wallpaperSnowman",
+    "plowInterval",
+    "plowWindows",
 ];
 
 fn settings_file() -> Option<std::path::PathBuf> {

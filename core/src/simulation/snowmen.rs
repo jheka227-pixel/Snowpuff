@@ -341,6 +341,24 @@ impl SnowSimulation {
         self.restyled = true;
     }
 
+    /// The height of a snowman on drift `layer` standing within `reach` ahead of `front`, going `direction`.
+    pub(super) fn snowman_ahead(&self, layer: WindowId, front: f32, direction: f32, reach: f32) -> Option<f32> {
+        let r = self.snowmen.radius();
+        self.snowmen
+            .list
+            .iter()
+            .filter(|man| man.layer == layer && man.shown)
+            .filter(|man| {
+                let ahead = (man.feet.x - front) * direction;
+                ahead > -r && ahead < reach + r
+            })
+            .map(|man| {
+                let (c, rr) = balls(r)[(man.parts.min(3) as usize).max(1) - 1];
+                c + rr * if man.parts > 3 { 1.9 } else { 1.0 }
+            })
+            .reduce(f32::max)
+    }
+
     pub(super) fn snowman_sprite_count(&self) -> usize {
         self.snowmen.list.len() * SPRITES_EACH
     }

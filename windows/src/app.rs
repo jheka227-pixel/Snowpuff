@@ -509,7 +509,7 @@ fn entries(settings: &Settings, login: bool, sliders: bool) -> Vec<Entry> {
     };
     entries.extend(accumulate(settings, !heaps.is_empty(), sliders));
     entries.push(Entry::Submenu { label: tr("mode").to_string(), entries: modes, shimmer: false });
-    if settings.fights() {
+    if settings.fights() && crate::extra::get().wallpaper_snowman {
         let (status, hosting, inside) = crate::fight::shown();
         let mut fighting = Vec::new();
         // Out of a room, how to throw.
@@ -973,10 +973,15 @@ const ID_SP_SOUND: u32 = 520;
 const ID_SP_VOLUME: u32 = 530;
 const ID_SP_SNOWMEN: u32 = 540;
 const ID_SP_SNOWMAN_SIZE: u32 = 541;
+const ID_SP_WALL_SNOWMAN: u32 = 545;
+const ID_SP_PLOW: u32 = 550;
+const ID_SP_PLOW_WINDOWS: u32 = 555;
+const ID_SP_PLOW_NOW: u32 = 556;
 const VOLUMES: [u32; 4] = [25, 50, 75, 100];
 
 /// Ctrl+Alt and a letter, anywhere: snow on and off, the next mode, clear, frost, the garland, How to Use.
-const HOTKEYS: [(i32, u16); 6] = [(1, b'S' as u16), (2, b'M' as u16), (5, b'C' as u16), (6, b'F' as u16), (7, b'G' as u16), (8, b'H' as u16)];
+const HOTKEYS: [(i32, u16); 7] =
+    [(1, b'S' as u16), (2, b'M' as u16), (5, b'C' as u16), (6, b'F' as u16), (7, b'G' as u16), (8, b'H' as u16), (9, b'P' as u16)];
 
 #[derive(Default)]
 struct Magic {
@@ -1084,6 +1089,7 @@ fn hotkey(window: HWND, id: i32) {
         }
         5 => choose(window, ID_CLEAR, login),
         6 => choose(window, ID_SP_FROST, login),
+        9 => crate::extra::request_plow(),
         7 => choose(window, ID_SP_GARLAND, login),
         8 => show_help(window),
         _ => {}
@@ -1172,6 +1178,22 @@ fn snowpuff_entries(sliders: bool) -> (Vec<Entry>, Vec<Entry>, Vec<Entry>) {
                 .collect(),
             shimmer: false,
         },
+        toggle(ID_SP_WALL_SNOWMAN, "sp.wallsnowman", extra.wallpaper_snowman),
+        Entry::Submenu {
+            label: tr("sp.plow").to_string(),
+            entries: {
+                let mut plow: Vec<Entry> = ["sp.plow.off", "sp.plow.10", "sp.plow.30", "sp.plow.60"]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, key)| Entry::choice(ID_SP_PLOW + i as u32, tr(key), extra.plow_interval == i as u32))
+                    .collect();
+                plow.push(Entry::Separator);
+                plow.push(Entry::item(ID_SP_PLOW_WINDOWS, tr("sp.plow.windows"), extra.plow_windows, true));
+                plow.push(Entry::item(ID_SP_PLOW_NOW, tr("sp.plow.now"), false, true));
+                plow
+            },
+            shimmer: false,
+        },
         toggle(ID_SP_STARS, "sp.stars", extra.stars),
         toggle(ID_SP_FOG, "sp.fog", extra.fog),
         toggle(ID_SP_SWIRL, "sp.swirl", extra.blizzard),
@@ -1211,6 +1233,12 @@ fn choose_snowpuff(window: HWND, chosen: u32) -> bool {
         ID_SP_FROST => flip(|e| e.frost = !e.frost),
         ID_SP_GARLAND => flip(|e| e.garland = !e.garland),
         ID_SP_SNOWMEN => flip(|e| e.snowmen = !e.snowmen),
+        ID_SP_WALL_SNOWMAN => flip(|e| e.wallpaper_snowman = !e.wallpaper_snowman),
+        ID_SP_PLOW_WINDOWS => flip(|e| e.plow_windows = !e.plow_windows),
+        ID_SP_PLOW_NOW => crate::extra::request_plow(),
+        id if (ID_SP_PLOW..ID_SP_PLOW + 4).contains(&id) => {
+            crate::extra::change(|e| e.plow_interval = id - ID_SP_PLOW);
+        }
         id if (ID_SP_SNOWMAN_SIZE..ID_SP_SNOWMAN_SIZE + 3).contains(&id) => {
             crate::extra::change(|e| e.snowman_size = id - ID_SP_SNOWMAN_SIZE);
         }

@@ -12,6 +12,7 @@ mod fireworks;
 mod ghosts;
 mod neighbours;
 mod picture;
+mod plow;
 mod pumpkins;
 mod rain;
 mod snowmen;
@@ -542,6 +543,8 @@ pub struct SnowSimulation {
     fight: fight::Fight,
     /// Snowmen built by hand in the drifts (fork addition).
     snowmen: snowmen::Snowmen,
+    /// The snowplow out clearing the drifts, if any (fork addition).
+    plow: Option<plow::Plow>,
 }
 
 /// Where the New Year's tree stands, its trunk this far from the left edge of the screen.
@@ -598,6 +601,7 @@ impl SnowSimulation {
             picture_cleared: false,
             fight: fight::Fight::default(),
             snowmen: snowmen::Snowmen::default(),
+            plow: None,
             air: Air {
                 flakes: Vec::new(),
                 grains: Vec::new(),
@@ -789,12 +793,13 @@ impl SnowSimulation {
             + self.rain.sprite_count()
             + self.fight.sprite_count()
             + self.snowman_sprite_count()
+            + self.plow_sprite_count()
             + self.layers.iter().map(|layer| layer.spray.len() + layer.film.len()).sum::<usize>()
     }
 
     /// Anything drawn that moves: a leaf lying still is redrawn only as it settles, sinks or fades.
     fn moving(&self) -> bool {
-        self.sprite_count() - self.snowman_sprite_count() > self.lying.len()
+        self.sprite_count() - self.snowman_sprite_count() - self.plow_sprite_count() > self.lying.len()
     }
 
     /// Floats the renderer needs per frame: each layer's surface, bed and what it is made of.
@@ -894,6 +899,7 @@ impl SnowSimulation {
         self.fly_picture_balls(dt);
         self.settle(dt);
         self.tend_snowmen(dt);
+        self.tend_plow(dt);
         self.tend_picture(dt);
         self.tend_leaves(dt);
         if self.next_mode.is_some()
@@ -928,6 +934,7 @@ impl SnowSimulation {
             || air.gust.is_some()
             || self.haunting.pushing(air.clock)
             || self.fight.sprite_count() > 0
+            || self.plow.is_some()
             || self.fireworks.as_ref().is_some_and(|fireworks| !fireworks.is_empty());
         // The steady trickle off window corners is a few tiny grains at a time; they read fine at the calm rate.
         let flying = air.grains.len() > 24 || air.clock < self.scattered_until || air.slide_wind.abs() > 20.0;
@@ -1098,6 +1105,7 @@ impl SnowSimulation {
         }
         count += self.write_fight(&mut buffer[count..]);
         count += self.write_snowmen(&mut buffer[count..]);
+        count += self.write_plow(&mut buffer[count..]);
         count + self.write_haunting(&mut buffer[count..])
     }
 
