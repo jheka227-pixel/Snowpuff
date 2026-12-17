@@ -25,13 +25,12 @@ const HOP: f32 = 0.55;
 
 const BODY: [f32; 3] = [1.0, 0.74, 0.16];
 const BODY_DARK: [f32; 3] = [0.9, 0.55, 0.1];
-const CAB: [f32; 3] = [0.98, 0.45, 0.32];
-const GLASS: [f32; 3] = [0.62, 0.84, 0.98];
+const CAB: [f32; 3] = [0.98, 0.68, 0.12];
+const GLASS: [f32; 3] = [0.42, 0.62, 0.8];
 const TYRE: [f32; 3] = [0.16, 0.16, 0.2];
 const HUB: [f32; 3] = [0.78, 0.8, 0.86];
 const BLADE: [f32; 3] = [0.72, 0.76, 0.84];
 const BEACON: [f32; 3] = [1.0, 0.5, 0.05];
-const INK: [f32; 3] = [0.08, 0.08, 0.1];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Stage {
@@ -428,19 +427,15 @@ fn draw_plow(at: V2, direction: f32, tilt: f32, clock: f32, scale: f32, berm: f3
     }
     // A stripe and a headlight.
     for k in 0..6 {
-        out.push(dot(place(-15.0 + k as f32 * 5.0, 10.6), 1.2 * s, [1.0, 0.95, 0.8]));
+        out.push(dot(place(-15.0 + k as f32 * 5.0, 10.6), 1.2 * s, [0.25, 0.22, 0.22]));
     }
     out.push(glow(place(19.0, 11.0), 7.0 * s, [1.0, 0.96, 0.7], 0.45));
     out.push(dot(place(18.5, 11.0), 2.0 * s, [1.0, 0.97, 0.78]));
 
-    // Eyes on the bonnet, looking ahead.
-    for x in [6.0, 12.0] {
-        out.push(dot(place(x, 15.5), 2.5 * s, [1.0; 3]));
-        out.push(dot(place(x + 0.8, 15.3), 1.3 * s, INK));
-        out.push(dot(place(x + 1.2, 16.0), 0.45 * s, [1.0; 3]));
+    // The bonnet's grille.
+    for k in 0..3 {
+        out.push(dot(place(13.0 + k as f32 * 1.8, 14.5), 0.8 * s, BODY_DARK));
     }
-    // Rosy cheek.
-    out.push(glow(place(15.5, 12.5), 2.4 * s, [1.0, 0.45, 0.5], 0.55));
 
     // Wheels, their spokes turning with the distance gone.
     let turn = -clock * 9.0;
