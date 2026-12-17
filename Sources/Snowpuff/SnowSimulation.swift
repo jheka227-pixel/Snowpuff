@@ -968,7 +968,9 @@ final class SnowSimulation {
             count += 1
             if !drop.hanging {
                 let speed = simd_length(sprite.velocity)
-                let reach = max(sprite.size, 1.5) * 1.1 + min(speed * 0.08, sprite.size * 0.9) + speed * 0.024 + 1
+                let body: Float = max(sprite.size, 1.5) * 1.1
+                let smear: Float = min(speed * 0.08, sprite.size * 0.9)
+                let reach: Float = body + smear + speed * 0.024 + 1
                 let bounds = SIMD4(lowHalf: sprite.position - reach, highHalf: sprite.position + reach)
                 glassReach = glassReach.map { SIMD4(lowHalf: simd_min($0.lowHalf, bounds.lowHalf), highHalf: simd_max($0.highHalf, bounds.highHalf)) } ?? bounds
             }
@@ -2987,7 +2989,14 @@ final class SnowSimulation {
         // The farther it has to go, the longer it flies: from in front of the screen by how far off it lands, from one
         // in the picture to another by how far apart in depth they are and across the screen.
         let far = farness(near)
-        let flight = origin.map { 0.45 + 1.1 * abs(farness($0) - far) + 0.6 * far + simd_distance(start, point) / 2400 } ?? 0.45 + 1.4 * pow(far, 1.2)
+        let flight: Float
+        if let origin {
+            let apart: Float = abs(farness(origin) - far)
+            let across: Float = simd_distance(start, point) / 2400
+            flight = 0.45 + 1.1 * apart + 0.6 * far + across
+        } else {
+            flight = 0.45 + 1.4 * pow(far, 1.2)
+        }
         pictureBalls.append(PictureBall(from: start, to: point, near: near, start: startSize, end: size, duration: flight, landed: landed, fromScreen: origin == nil))
         stirred()
     }

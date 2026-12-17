@@ -285,7 +285,10 @@ final class PictureRenderer {
                 let p = SIMD2(Float(px) + 0.5, Float(py) + 0.5) * step
                 let i = SIMD2(p.x.rounded(.down), p.y.rounded(.down)), f = p - i
                 let x = Int(i.x), y = Int(i.y)
-                let s = f * f * f * (f * (f * 6 - 15) + 10)
+                // In steps, for a compiler that would otherwise take too long over it.
+                let inner: SIMD2<Float> = f * 6 - 15
+                let ease: SIMD2<Float> = f * inner + 10
+                let s: SIMD2<Float> = f * f * f * ease
                 let a = simd_dot(slope(x, y), f), b = simd_dot(slope(x + 1, y), f - SIMD2(1, 0))
                 let c = simd_dot(slope(x, y + 1), f - SIMD2(0, 1)), d = simd_dot(slope(x + 1, y + 1), f - SIMD2(1, 1))
                 let top = a + (b - a) * s.x, bottom = c + (d - c) * s.x

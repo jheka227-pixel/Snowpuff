@@ -992,7 +992,12 @@ enum Wallpaper {
             // Hardly nearer than the sky: the edge of a cloud.
             guard near > 0.1 else { continue }
             // Up and down all along, as the tops of a row of trees go: no ridgeline for a cap of snow to follow.
-            let climb = (2..<max(2, tops.count - 2)).reduce(Float(0)) { $0 + abs(tops[$1 + 2] - tops[$1 - 2]) } / (4 * columnWidth * Float(max(tops.count - 4, 1)))
+            var climbed: Float = 0
+            for k in 2..<max(2, tops.count - 2) {
+                climbed += abs(tops[k + 2] - tops[k - 2])
+            }
+            let span: Float = 4 * columnWidth * Float(max(tops.count - 4, 1))
+            let climb: Float = climbed / span
             var turns = 0
             var heading: Float = 0
             for k in stride(from: 0, to: tops.count - 4, by: 4) {
