@@ -23,9 +23,10 @@ jobs:
         shell: bash
     env:
       SNOWPUFF_REPOSITORY: ${{ github.repository }}
-      VERSION: 1.4.${{ 100 + github.run_number }}
     steps:
       - uses: actions/checkout@v4
+      - name: Version
+        run: echo "VERSION=1.4.$((100 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
       - name: Core tests
         run: cargo test --release --manifest-path core/Cargo.toml
       - name: Build
