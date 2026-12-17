@@ -5051,7 +5051,8 @@ private enum PlowStage {
     case driving(x: Float)
     case dropping(x: Float, height: Float, speed: Float)
     case falling(position: SIMD2<Float>, velocity: SIMD2<Float>, spin: Float)
-    case leaving(x: Float)
+    /// Back on a drift after a fall, the ground's or the Dock's, driving on off the screen.
+    case leaving(layer: SnowLayer, x: Float)
 }
 
 fileprivate final class ForkPlow {
@@ -5096,7 +5097,13 @@ extension SnowSimulation {
     func sendPlow(windows: Bool) -> Bool {
         guard plow == nil else { return false }
         var route: [SnowLayer] = []
-        if ground.top > 0.8 { route.append(ground) }
+        // On a Mac the drift along the bottom is the Dock's, while it shows: the plow drives over the Dock; without one,
+        // along the bottom of the screen.
+        if let dock = visibleDock {
+            route.append(dock)
+        } else if ground.top > 0.8 {
+            route.append(ground)
+        }
         if windows {
             let ledges = ledgeList.filter { $0.top > 1.5 && $0.visible.filter { $0 }.count * 3 > $0.count && !$0.isDock }
                 .sorted { $0.base.y > $1.base.y }
@@ -5111,6 +5118,25 @@ extension SnowSimulation {
     }
 
     var plowing: Bool { plow != nil }
+
+    /// The Dock's drift, while enough of it shows to drive along.
+    private var visibleDock: SnowLayer? {
+        ledgeList.first { $0.isDock && $0.count > 8 && $0.visible.filter { $0 }.count * 2 > $0.count }
+    }
+
+    /// What a falling plow at `position` lands on: the Dock under it, if it is still above the Dock's snow, or the
+    /// ground; and the surface's height there.
+    private func plowLanding(at position: SIMD2<Float>) -> (layer: SnowLayer, surface: Float)? {
+        if let dock = visibleDock, let i = dock.index(at: position.x), dock.visible[i] {
+            let surface = plowGround(dock, i)
+            if position.y <= surface && position.y > surface - 30 { return (dock, surface) }
+        }
+        if let i = ground.index(at: position.x) {
+            let surface = plowGround(ground, i)
+            if position.y <= surface { return (ground, surface) }
+        }
+        return nil
+    }
 
     private func startLeg(_ plow: ForkPlow) {
         guard let layer = plow.route.first else { return }
@@ -5167,14 +5193,14 @@ extension SnowSimulation {
             plow.tilt = min(max(spin, -0.6), 0.6)
             plow.position = position
             plow.shown = true
-            if velocity.y < 0, let i = ground.index(at: position.x), position.y <= plowGround(ground, i) {
-                // Lands on its wheels with a bump and a puff, and drives off along the ground.
-                let floor = plowGround(ground, i)
+            if velocity.y < 0, let landing = plowLanding(at: position) {
+                // Lands on its wheels with a bump and a puff, and drives on along the Dock or the ground.
+                let floor = landing.surface
                 plow.tilt = 0
                 plow.position.y = floor
                 plow.bounce = (0.1, min(-velocity.y * 0.22, 220))
                 puffPlow(at: SIMD2(position.x, floor), scale: 1)
-                plow.stage = .leaving(x: position.x - ground.base.x)
+                plow.stage = .leaving(layer: landing.layer, x: position.x - landing.layer.base.x)
             } else if position.y < -120 {
                 return nextLeg(plow)
             } else {
@@ -5202,12 +5228,16 @@ extension SnowSimulation {
             plow.tilt = 0
             plow.shown = layer.index(at: at).map { layer.visible[$0] } ?? true
             return true
-        case .driving(let x), .leaving(let x):
+        case .driving(let x), .leaving(_, let x):
             var leaving = false
-            if case .leaving = plow.stage { leaving = true }
             let layer: SnowLayer
-            if leaving {
-                layer = ground
+            if case .leaving(let on, _) = plow.stage, layers.contains(where: { $0 === on }) {
+                leaving = true
+                layer = on
+            } else if case .leaving = plow.stage {
+                // The Dock it drove on went: it falls.
+                plow.stage = .falling(position: plow.position, velocity: SIMD2(plow.direction * speed * 0.6, 0), spin: 0)
+                return true
             } else if let first = plow.route.first, layers.contains(where: { $0 === first }) {
                 layer = first
             } else {
@@ -5238,7 +5268,7 @@ extension SnowSimulation {
                 plow.stage = .falling(position: plow.position, velocity: SIMD2(plow.direction * speed, 60), spin: 0)
                 return true
             }
-            plow.stage = leaving ? .leaving(x: x2) : .driving(x: x2)
+            plow.stage = leaving ? .leaving(layer: layer, x: x2) : .driving(x: x2)
             return true
         }
     }
