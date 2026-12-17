@@ -39,6 +39,8 @@ cp Resources/Info.plist "$app/Contents/"
 cp Resources/AppIcon.icns "$app/Contents/Resources/"
 # Snowpuff's extras are drawn by shaders shared with Windows.
 cp shaders/extras.shader "$app/Contents/Resources/"
+# Fork: the snowplow's and the prank sausage's pictures.
+cp windows/assets/plow/*.png "$app/Contents/Resources/"
 
 # The depth network that finds the tops of things in the wallpaper for snow to lie on: Apple's Core ML conversion of
 # Depth Anything V2 Small, palettized to 6 bits (Apache-2.0). Fetched once at a fixed revision, checked, compiled.

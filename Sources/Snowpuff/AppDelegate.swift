@@ -714,6 +714,9 @@ final class SnowpuffParts {
     /// The intensity before ⌃⌥S turned the snow off.
     var intensityBefore: Double?
     var clickMonitors: [Any] = []
+    /// Fork: the snowplow's rounds, and the room's word that a sausage came.
+    var plowTimer: Timer?
+    var sausageObserver: NSObjectProtocol?
     var items: [(item: NSMenuItem, isOn: () -> Bool)] = []
     var soundItems: [(item: NSMenuItem, mode: Ambience.Mode)] = []
     var hailItem: NSMenuItem?
@@ -785,6 +788,16 @@ extension AppDelegate {
         if let local = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown, handler: { event in knock(event); return event }) {
             parts.clickMonitors.append(local)
         }
+        // Fork: Command-click on the snow builds a snowman; Option-Command-click on a sausage takes it away. The snowplow
+        // goes on its rounds, and sausages friends send fly in.
+        let forkClick: (NSEvent) -> Void = { [weak self] event in self?.forkClicked(event.modifierFlags) }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: forkClick) { parts.clickMonitors.append(global) }
+        parts.sausageObserver = NotificationCenter.default.addObserver(forName: SnowballRoom.sausage, object: nil, queue: .main) { [weak self] note in
+            guard let from = note.userInfo?["from"] as? String else { return }
+            self?.sausageCame(from: from)
+        }
+        applyFork()
+        schedulePlow()
         SettingsFile.startSaving()
         // What's New, once after an update; a first run gets the welcome instead.
         if !Preferences.welcomed {
@@ -900,10 +913,58 @@ extension AppDelegate {
             applyWeather()
         case .help:
             parts.whatsNew.showHelp()
+        case .plow:
+            sendPlow()
         case .snowman, .snowball:
             // Snowmen and snowballs are the snowball fight's now, in the menu.
             break
         }
+    }
+
+    /// Fork: the snowmen's settings, to every display.
+    fileprivate func applyFork() {
+        let size: Float = [0.72, 1.0, 1.4][min(max(Preferences.snowmanSize, 0), 2)]
+        for snow in screens {
+            snow.simulation.setSnowmen(Preferences.buildSnowmen)
+            snow.simulation.snowmanSize = size
+            snow.stir()
+        }
+    }
+
+    /// Fork: sends the snowplow out on every display.
+    fileprivate func sendPlow() {
+        for snow in screens where snow.simulation.sendPlow(windows: Preferences.plowWindows) { snow.stir() }
+    }
+
+    /// Fork: the snowplow's rounds, as often as chosen.
+    fileprivate func schedulePlow() {
+        parts.plowTimer?.invalidate()
+        parts.plowTimer = nil
+        guard Preferences.plowInterval > 0 else { return }
+        let minutes = [10.0, 30.0, 60.0][min(Preferences.plowInterval, 3) - 1]
+        parts.plowTimer = Timer.scheduledTimer(withTimeInterval: minutes * 60, repeats: true) { [weak self] _ in self?.sendPlow() }
+    }
+
+    /// Fork: a Command-click anywhere, as the global monitor sees it: over the snow, a snowman; with Option, over a
+    /// sausage, it goes.
+    fileprivate func forkClicked(_ flags: NSEvent.ModifierFlags) {
+        guard flags.contains(.command) else { return }
+        let mouse = NSEvent.mouseLocation
+        for snow in screens where snow.window.frame.contains(mouse) {
+            let point = SIMD2(Float(mouse.x - snow.window.frame.minX), Float(mouse.y - snow.window.frame.minY))
+            if flags.contains(.option) {
+                if snow.simulation.removeSausage(at: point) { snow.stir() }
+            } else if Preferences.buildSnowmen, snow.simulation.buildSnowman(at: point) {
+                snow.stir()
+            }
+        }
+    }
+
+    /// Fork: a friend's sausage flies onto the main display, from his snowman in the wallpaper if he has one there.
+    fileprivate func sausageCame(from player: String) {
+        guard let snow = screens.first(where: { $0.window.screen == NSScreen.screens.first }) ?? screens.first else { return }
+        snow.simulation.sendSausage(from: snow.picture?.snowmanPosition(of: player))
+        snow.stir()
     }
 
     private func tell(_ text: String) {
@@ -995,6 +1056,31 @@ extension AppDelegate {
                 setHushed(false)
             }
         }
+
+        // Fork: snowmen built by hand, and the snowplow.
+        settings.addItem(.separator())
+        snowpuffToggle(tr("sp.snowmen.mac"), settings, { Preferences.buildSnowmen }) { [unowned self] in
+            Preferences.buildSnowmen.toggle()
+            applyFork()
+        }
+        settings.addItem(.sectionHeader(title: tr("sp.snowman.size")))
+        for (index, key) in ["sp.snowman.small", "sp.snowman.medium", "sp.snowman.large"].enumerated() {
+            snowpuffToggle(tr(key), settings, { Preferences.snowmanSize == index }) { [unowned self] in
+                Preferences.snowmanSize = index
+                applyFork()
+            }
+        }
+        settings.addItem(.sectionHeader(title: tr("sp.plow")))
+        for (index, key) in ["sp.plow.off", "sp.plow.10", "sp.plow.30", "sp.plow.60"].enumerated() {
+            snowpuffToggle(tr(key), settings, { Preferences.plowInterval == index }) { [unowned self] in
+                Preferences.plowInterval = index
+                schedulePlow()
+            }
+        }
+        snowpuffToggle(tr("sp.plow.windows"), settings, { Preferences.plowWindows }) {
+            Preferences.plowWindows.toggle()
+        }
+        snowpuffAction(tr("sp.plow.now.mac"), settings) { [unowned self] in sendPlow() }
 
         settings.addItem(.separator())
         settings.addItem(.sectionHeader(title: tr("Sound", "Звук")))

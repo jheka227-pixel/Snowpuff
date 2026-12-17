@@ -421,6 +421,11 @@ final class SnowballFight {
 
     /// Someone in the room hit someone. Hit by a friend, the friend's snowman throws at the screen; one friend hitting
     /// another, the one throws at the other across the picture. This player's own throws were seen as they went.
+    /// Fork: where player `id`'s snowman stands, his middle, in the screen's points.
+    func position(of id: String) -> SIMD2<Float>? {
+        figures[id].map { $0.bot.foot + SIMD2(0, 30) }
+    }
+
     private func thrown(from: String, at: String) {
         guard main, let me = SnowballRoom.shared.me, from != me else { return }
         if let figure = figures[from] {

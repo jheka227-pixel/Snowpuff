@@ -1,3 +1,4 @@
+import ImageIO
 import MetalKit
 import QuartzCore
 
@@ -101,6 +102,9 @@ final class Renderer: NSObject, MTKViewDelegate {
     private var pumpkinPictures: (shell: MTLTexture, face: MTLTexture)?
     /// Each caption's sign, drawn the first time a ghost holds it up, and its size in points.
     private var signPictures: [Int: (texture: MTLTexture, size: SIMD2<Float>)] = [:]
+    /// The snowplow's and the sausage's pictures (fork addition), loaded the first time each is drawn; none for one
+    /// that couldn't be.
+    private var forkTextures: [Int: (texture: MTLTexture, size: SIMD2<Float>)?] = [:]
     private let framesInFlight = 3
     private let semaphore: DispatchSemaphore
     private var spriteBuffers: [MTLBuffer] = []
@@ -377,6 +381,7 @@ final class Renderer: NSObject, MTKViewDelegate {
         }
         drawPiles(piles.filter { !$0.isDock }, with: encoder, uniforms: uniforms, heights: heightBuffer)
         drawSigns(simulation.signs, with: encoder, uniforms: uniforms)
+        drawForkPictures(simulation.forkPictures, with: encoder, uniforms: uniforms)
         if let puff, let puffRenderer { puffRenderer.encodeIcicles(puff, with: encoder, uniforms: puffUniforms) }
         if sprites > 0 {
             encoder.setRenderPipelineState(spritePipeline)
@@ -621,6 +626,47 @@ final class Renderer: NSObject, MTKViewDelegate {
         commandBuffer.waitUntilCompleted()
         pumpkinPictures = (shell, face)
         return pumpkinPictures
+    }
+
+    /// The snowplow's body and the sausages' bases, drawn as the signs are, mirrored by a negative width to face left.
+    private func drawForkPictures(_ pictures: [PictureSprite], with encoder: MTLRenderCommandEncoder, uniforms: Uniforms) {
+        guard !pictures.isEmpty else { return }
+        var uniforms = uniforms
+        encoder.setRenderPipelineState(signPipeline)
+        for drawn in pictures {
+            guard let picture = forkPicture(drawn.picture) else { continue }
+            let width = drawn.flipped ? -picture.size.x : picture.size.x
+            var shape = SignUniforms(anchor: drawn.anchor, size: SIMD2(width, picture.size.y), angle: drawn.angle, ground: -1_000_000)
+            encoder.setVertexBytes(&shape, length: MemoryLayout<SignUniforms>.stride, index: 0)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+            encoder.setFragmentBytes(&shape, length: MemoryLayout<SignUniforms>.stride, index: 0)
+            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
+            encoder.setFragmentTexture(picture.texture, index: 0)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        }
+    }
+
+    /// A picture from the app's resources, drawn four pixels to a point, into premultiplied BGRA as the signs are.
+    private func forkPicture(_ index: Int) -> (texture: MTLTexture, size: SIMD2<Float>)? {
+        if let known = forkTextures[index] { return known }
+        var made: (texture: MTLTexture, size: SIMD2<Float>)?
+        if index < forkPictureNames.count,
+           let url = Bundle.main.url(forResource: forkPictureNames[index], withExtension: "png"),
+           let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+           let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                                   space: CGColorSpaceCreateDeviceRGB(),
+                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) {
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: image.width, height: image.height, mipmapped: false)
+            descriptor.usage = .shaderRead
+            if let data = context.data, let texture = device.makeTexture(descriptor: descriptor) {
+                texture.replace(region: MTLRegionMake2D(0, 0, image.width, image.height), mipmapLevel: 0, withBytes: data, bytesPerRow: context.bytesPerRow)
+                made = (texture, SIMD2(Float(image.width), Float(image.height)) / 4)
+            }
+        }
+        forkTextures[index] = made
+        return made
     }
 
     private func signPicture(_ caption: Int) -> (texture: MTLTexture, size: SIMD2<Float>)? {

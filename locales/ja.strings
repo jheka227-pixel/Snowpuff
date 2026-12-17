@@ -135,3 +135,5 @@
 "sp.plow.60" = "1時間ごと";
 "sp.plow.windows" = "窓の雪も片付ける";
 "sp.plow.now" = "今すぐ除雪車を出す（Ctrl+Alt+P）";
+"sp.snowmen.mac" = "雪だるまを作る（雪を⌘-クリック）";
+"sp.plow.now.mac" = "今すぐ除雪車を出す（⌃⌥P）";

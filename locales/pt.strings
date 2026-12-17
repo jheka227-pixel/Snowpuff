@@ -135,3 +135,5 @@
 "sp.plow.60" = "A cada hora";
 "sp.plow.windows" = "Limpar também as janelas";
 "sp.plow.now" = "Enviar o limpa-neve agora (Ctrl+Alt+P)";
+"sp.snowmen.mac" = "Fazer bonecos de neve (⌘-clique na neve)";
+"sp.plow.now.mac" = "Enviar o limpa-neve agora (⌃⌥P)";

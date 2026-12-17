@@ -54,6 +54,16 @@ final class SnowballRoom {
     static let changed = Notification.Name("SnowballRoomChanged")
     /// Someone hit someone: `from` and `at`, players' ids.
     static let thrown = Notification.Name("SnowballRoomThrown")
+    /// Fork: a friend sent a prank sausage; `from` is who. It goes as a throw at this mark, not at a player, so the room
+    /// passes it on and the original app takes it for a miss.
+    static let sausage = Notification.Name("SnowballRoomSausage")
+    static let sausageMark = "\u{1F32D}sausage"
+
+    /// Fork: sends a prank sausage to everyone else in the room.
+    func sendSausage() {
+        guard me != nil else { return }
+        sn_throw(Self.sausageMark)
+    }
 
     var me: String? {
         if case let .open(me) = state { return me }
@@ -259,6 +269,10 @@ final class SnowballRoom {
             settleRound()
             post()
         case "throw":
+            if let from = event["from"], event["at"] == Self.sausageMark {
+                if from != me { NotificationCenter.default.post(name: Self.sausage, object: self, userInfo: ["from": from]) }
+                return
+            }
             guard let from = event["from"], let at = event["at"], from != me, counts(from: from, at: at) else { return }
             NotificationCenter.default.post(name: Self.thrown, object: self, userInfo: ["from": from, "at": at])
             land(at: at)

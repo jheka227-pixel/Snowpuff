@@ -135,3 +135,5 @@
 "sp.plow.60" = "Toutes les heures";
 "sp.plow.windows" = "Dégager aussi les fenêtres";
 "sp.plow.now" = "Envoyer le chasse-neige (Ctrl+Alt+P)";
+"sp.snowmen.mac" = "Bonshommes de neige (⌘-clic sur la neige)";
+"sp.plow.now.mac" = "Envoyer le chasse-neige (⌃⌥P)";

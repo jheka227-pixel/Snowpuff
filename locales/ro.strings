@@ -143,3 +143,5 @@
 "sp.plow.60" = "La fiecare oră";
 "sp.plow.windows" = "Curăță și ferestrele";
 "sp.plow.now" = "Trimite plugul acum (Ctrl+Alt+P)";
+"sp.snowmen.mac" = "Oameni de zăpadă (⌘-click pe zăpadă)";
+"sp.plow.now.mac" = "Trimite plugul acum (⌃⌥P)";

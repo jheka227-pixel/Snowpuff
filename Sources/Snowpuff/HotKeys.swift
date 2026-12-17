@@ -5,7 +5,7 @@ import Carbon.HIToolbox
 /// garland, and How to Use. Carbon's hot keys need no permission and see no other typing.
 final class HotKeys {
     enum Action: UInt32, CaseIterable {
-        case snow = 1, mode, snowman, snowball, clear, frost, garland, help
+        case snow = 1, mode, snowman, snowball, clear, frost, garland, help, plow
 
         var key: Int {
             switch self {
@@ -17,6 +17,7 @@ final class HotKeys {
             case .frost: kVK_ANSI_F
             case .garland: kVK_ANSI_G
             case .help: kVK_ANSI_H
+            case .plow: kVK_ANSI_P
             }
         }
     }

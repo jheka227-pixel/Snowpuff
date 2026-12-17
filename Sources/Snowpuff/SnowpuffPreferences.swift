@@ -26,6 +26,10 @@ extension Preferences {
             "soundEffects": true,
             "liveWeather": false,
             "hail": false,
+            "buildSnowmen": true,
+            "snowmanSize": 1,
+            "plowInterval": 1,
+            "plowWindows": true,
         ])
         // Snowpuff 1.3 kept what falls as one weather: snow, leaves, petals, rain or hail, and rain mixed in apart.
         if defaults.object(forKey: "mode") == nil, let weather = defaults.object(forKey: "weather") as? Int {
@@ -87,6 +91,13 @@ extension Preferences {
     static var liveWeather: Bool { get { flag("liveWeather") } set { set("liveWeather", newValue) } }
     /// Hail beats down instead of snow.
     static var hail: Bool { get { flag("hail") } set { set("hail", newValue) } }
+
+    /// Fork: Command-click on the snow builds snowmen, this big: 0 small, 1 medium, 2 large.
+    static var buildSnowmen: Bool { get { flag("buildSnowmen") } set { set("buildSnowmen", newValue) } }
+    static var snowmanSize: Int { get { store.integer(forKey: "snowmanSize") } set { set("snowmanSize", newValue) } }
+    /// Fork: how often the snowplow comes, 0 never, then every 10, 30 or 60 minutes; and whether it clears windows too.
+    static var plowInterval: Int { get { store.integer(forKey: "plowInterval") } set { set("plowInterval", newValue) } }
+    static var plowWindows: Bool { get { flag("plowWindows") } set { set("plowWindows", newValue) } }
 
     /// The version whose news was last shown, to show What's New once after an update.
     static var lastSeenVersion: String? { get { store.string(forKey: "lastSeenVersion") } set { set("lastSeenVersion", newValue) } }

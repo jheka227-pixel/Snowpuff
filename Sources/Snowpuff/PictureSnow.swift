@@ -372,10 +372,20 @@ final class PictureSnow {
     }
 
     /// A Command-click: over the wallpaper shown, where nothing is in front of it, a snowball goes into the picture.
+    /// Fork: where player `id`'s snowman stands in this display's wallpaper, if he does.
+    func snowmanPosition(of id: String) -> SIMD2<Float>? {
+        fight?.position(of: id)
+    }
+
     private func clicked(at mouse: NSPoint) {
         guard let desktop = current, let ground = desktop.ground, let fight, screen.visibleFrame.contains(mouse) else { return }
         let frame = screen.frame
         let point = SIMD2(Float(mouse.x - frame.minX), Float(mouse.y - frame.minY))
+        // Fork: Option-Command-click on the wallpaper sends a sausage to the others in the room, or takes one away there.
+        if NSEvent.modifierFlags.contains(.option) {
+            if !simulation.removeSausage(at: point) { SnowballRoom.shared.sendSausage() }
+            return
+        }
         guard !simulation.windowFrames.contains(where: { point.x >= $0.x && point.x <= $0.z && point.y >= $0.y && point.y <= $0.w }) else { return }
         let near: Float
         if let figure = fight.figure(at: point) {

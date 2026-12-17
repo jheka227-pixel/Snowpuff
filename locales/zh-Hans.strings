@@ -135,3 +135,5 @@
 "sp.plow.60" = "每小时";
 "sp.plow.windows" = "也清扫窗口";
 "sp.plow.now" = "立即派出扫雪车（Ctrl+Alt+P）";
+"sp.snowmen.mac" = "堆雪人（⌘-点击积雪）";
+"sp.plow.now.mac" = "立即派出扫雪车（⌃⌥P）";

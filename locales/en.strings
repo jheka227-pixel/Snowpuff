@@ -143,3 +143,5 @@
 "sp.plow.60" = "Every Hour";
 "sp.plow.windows" = "Clear Windows Too";
 "sp.plow.now" = "Send the Plow Now (Ctrl+Alt+P)";
+"sp.snowmen.mac" = "Build Snowmen (⌘-Click the Snow)";
+"sp.plow.now.mac" = "Send the Plow Now (⌃⌥P)";

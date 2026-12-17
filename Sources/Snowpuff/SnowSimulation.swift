@@ -704,6 +704,12 @@ final class SnowSimulation {
     var leafy: Bool { modes.contains(where: \.leafy) && !modes.contains(.snow) }
     var raining: Bool { modes.contains(.rain) }
     private var restyled = false
+    // Fork additions: snowmen built by hand, the snowplow and the prank sausages, at the end of this file.
+    var snowmenOn = true
+    var snowmanSize: Float = 1
+    fileprivate var snowmen: [ForkSnowman] = []
+    fileprivate var plow: ForkPlow?
+    fileprivate var sausages: [ForkSausage] = []
     /// The modes waiting for the gust to clear the screen, so one kind never turns into the other in sight.
     private var nextMode: [Mode]?
     private var switchedAt: Double = 0
@@ -767,7 +773,7 @@ final class SnowSimulation {
     private(set) var glassReach: SIMD4<Float>?
     var spriteCount: Int {
         lying.count + flakes.count + grains.count + motes.count + ghosts.count * 2 + snowballs.count + pictureBalls.count + splashes.count + glassDrops.count
-            + ledgeList.reduce(0) { $0 + $1.spray.count + $1.film.count }
+            + ledgeList.reduce(0) { $0 + $1.spray.count + $1.film.count } + forkSpriteCount
     }
     /// Floats the renderer needs per frame: each layer's surface, bed and what it is made of.
     var columnCount: Int { layers.reduce(0) { $0 + SnowLayer.rows * $1.count } + borrowed.reduce(0) { $0 + $1.columns.count } }
@@ -805,6 +811,7 @@ final class SnowSimulation {
         tendGlass(dt: dt)
         haunt(dt: dt)
         settle(dt: dt)
+        tendFork(dt: dt, cursor: point)
         tendPicture(dt: dt)
         tendLeaves(dt: dt)
         if let next = nextMode, gust == nil, grains.isEmpty || clock - switchedAt > 6 {
@@ -824,7 +831,7 @@ final class SnowSimulation {
             layer.previousBaseY = layer.base.y
         }
         // Only a cursor that actually displaces snow needs the full rate; one passing near it or resting in it changes nothing.
-        let pushed = clock - lastWindowMotion < 0.6 || clock - lastCursorPush < 0.3 || gust != nil || !(fireworks?.isEmpty ?? true) || !snowballs.isEmpty || clock - hitAt < 0.6
+        let pushed = clock - lastWindowMotion < 0.6 || clock - lastCursorPush < 0.3 || gust != nil || !(fireworks?.isEmpty ?? true) || !snowballs.isEmpty || clock - hitAt < 0.6 || forkBusy
         // The steady trickle off window corners is a few tiny grains at a time; they read fine at the calm rate.
         let flying = grains.count > 24 || clock < scatteredUntil || abs(slideWind) > 20
         if pushed {
@@ -1067,7 +1074,7 @@ final class SnowSimulation {
             buffer[count].sceneLight = 1 - ball.flown
             count += 1
         }
-        return count
+        return writeForkSprites(into: buffer, from: count, capacity: capacity)
     }
 
     var signs: [SignSprite] {
@@ -3881,6 +3888,7 @@ final class SnowSimulation {
     /// or, `calm`, it melts away where it lies.
     func blowAway(direction: Float, calm: Bool) {
         gust = (clock, direction < 0 ? -1 : 1, calm)
+        crumbleSnowmen(direction: calm ? 0 : direction)
         tree?.clearSnow { area, position, _, spread in
             if !calm { release(area, at: position + SIMD2(0, -3), velocity: SIMD2(direction < 0 ? -500 : 500, 60), spread: spread, scatter: 0.4) }
         }
@@ -4664,4 +4672,961 @@ private func smoothDamp(_ current: inout SIMD2<Float>, _ velocity: inout SIMD2<F
 private func smoothstep(_ edge0: Float, _ edge1: Float, _ x: Float) -> Float {
     let t = min(max((x - edge0) / (edge1 - edge0), 0), 1)
     return t * t * (3 - 2 * t)
+}
+
+// MARK: - Fork additions: snowmen built by hand, the snowplow, the prank sausage
+//
+// The same as the Windows app's, which lives in snowpuff-core's simulation/snowmen.rs, plow.rs and sausage.rs: kept in
+// this file because they reach into the simulation's private drifts and motes.
+
+/// A picture drawn whole (fork addition): the snowplow's body or a sausage's base. `picture` indexes
+/// `forkPictureNames`; the middle of its bottom is at `anchor`, turned `angle` radians counterclockwise about it,
+/// mirrored to face left when `flipped`.
+struct PictureSprite {
+    var picture: Int
+    var anchor: SIMD2<Float>
+    var angle: Float
+    var flipped: Bool
+}
+
+/// The pictures in the app's resources, as PNGs drawn four pixels to a point.
+let forkPictureNames = ["truck-0", "truck-1", "truck-2", "truck-3", "snowcat-0", "snowcat-1", "snowcat-2", "snowcat-3", "sausage-base"]
+
+private func forkLength(_ v: SIMD2<Float>) -> Float { (v.x * v.x + v.y * v.y).squareRoot() }
+
+// MARK: Snowmen
+
+private enum SnowmanLook {
+    static let radius: Float = 12
+    static let dressed = 4
+    static let pop: Float = 0.42
+    static let most = 24
+    static let spritesEach = 96
+    static let yank: Float = 2400
+    static let enough: Float = 1.2
+    static let outfits: [(hat: SIMD3<Float>, scarf: SIMD3<Float>)] = [
+        (SIMD3(0.86, 0.18, 0.24), SIMD3(0.96, 0.92, 0.88)),
+        (SIMD3(0.22, 0.42, 0.86), SIMD3(0.98, 0.78, 0.26)),
+        (SIMD3(0.18, 0.58, 0.38), SIMD3(0.88, 0.22, 0.26)),
+        (SIMD3(0.94, 0.48, 0.66), SIMD3(0.62, 0.42, 0.88)),
+        (SIMD3(0.98, 0.76, 0.22), SIMD3(0.22, 0.52, 0.88)),
+        (SIMD3(0.56, 0.36, 0.84), SIMD3(0.96, 0.56, 0.72)),
+    ]
+    static let coal = SIMD3<Float>(0.07, 0.07, 0.09)
+    static let carrot = SIMD3<Float>(1.0, 0.5, 0.1)
+    static let twig = SIMD3<Float>(0.4, 0.25, 0.13)
+    static let blush = SIMD3<Float>(1.0, 0.55, 0.62)
+
+    /// Grows past full and settles back, as something soft popped into place does.
+    static func pop(_ t: Float) -> Float {
+        let t = min(max(t, 0), 1) - 1
+        return 1 + 2.7 * t * t * t + 1.7 * t * t
+    }
+
+    /// The three balls' middles and radii, from his feet, for a bottom ball of radius `r`.
+    static func balls(_ r: Float) -> [(center: Float, radius: Float)] {
+        let r1 = r, r2 = 0.72 * r, r3 = 0.52 * r
+        let c1 = 0.86 * r1
+        let c2 = c1 + 0.8 * r1 + 0.62 * r2
+        let c3 = c2 + 0.78 * r2 + 0.6 * r3
+        return [(c1, r1), (c2, r2), (c3, r3)]
+    }
+
+    static func ball(_ position: SIMD2<Float>, _ size: Float) -> Sprite {
+        // A softness below zero sharpens the edge past what falling snow ever uses: crisp as packed snow.
+        var sprite = Sprite(position: position, size: size, alpha: 1, soft: -0.55)
+        sprite.tintRed = 0.88
+        sprite.tintGreen = 0.92
+        sprite.tintBlue = 1
+        return sprite
+    }
+
+    static func dot(_ position: SIMD2<Float>, _ size: Float, _ color: SIMD3<Float>, soft: Float, alpha: Float = 1) -> Sprite {
+        // Only the blush stays soft; and never below -0.6, past which the edge's smoothstep turns inside out.
+        let soft: Float = soft >= 1 ? soft : max(soft - 0.8, -0.55)
+        var sprite = Sprite(position: position, size: max(size, 0.9), alpha: alpha, soft: soft)
+        sprite.tintAmount = 1
+        sprite.tintRed = color.x
+        sprite.tintGreen = color.y
+        sprite.tintBlue = color.z
+        return sprite
+    }
+}
+
+fileprivate final class ForkSnowman {
+    let layer: SnowLayer
+    /// From his layer's `heapX`, so he keeps his place as the snow slides along the window.
+    var x: Float
+    var parts = 0
+    var age: Float = 0
+    var outfit: Int
+    var facing: Float
+    var lean: Float = 0
+    var leanVelocity: Float = 0
+    var feet: SIMD2<Float>
+    var shown = true
+
+    init(layer: SnowLayer, x: Float, outfit: Int, facing: Float, feet: SIMD2<Float>) {
+        self.layer = layer
+        self.x = x
+        self.outfit = outfit
+        self.facing = facing
+        self.feet = feet
+    }
+}
+
+extension SnowSimulation {
+    private var snowmanRadius: Float { SnowmanLook.radius * min(max(snowmanSize, 0.5), 2) }
+
+    /// Builds snowmen when on: turned off, those standing crumble away.
+    func setSnowmen(_ on: Bool) {
+        if snowmenOn && !on { crumbleSnowmen(direction: 0) }
+        snowmenOn = on
+    }
+
+    /// A Command-click at `point`, from the bottom left of the screen: grows the snowman there, or rolls a new one out
+    /// of the drift there. Returns whether anything happened.
+    @discardableResult
+    func buildSnowman(at point: SIMD2<Float>) -> Bool {
+        guard snowmenOn else { return false }
+        let r = snowmanRadius
+        if let index = snowmen.firstIndex(where: { man in
+            guard man.shown else { return false }
+            let top = SnowmanLook.balls(r)[max(min(man.parts, 3), 1) - 1]
+            return abs(point.x - man.feet.x) < r * 1.6 && point.y > man.feet.y - 6 && point.y < man.feet.y + top.center + top.radius * 1.8
+        }) {
+            return growSnowman(index)
+        }
+        var best: (layer: SnowLayer, distance: Float)?
+        for layer in layers {
+            guard let i = layer.index(at: point.x), layer.visible[i], layer.heights[i] >= SnowmanLook.enough else { continue }
+            if layer.occluders.contains(where: { point.x >= $0.x && point.x <= $0.z && point.y >= $0.y && point.y <= $0.w }) { continue }
+            let floor = layer.floor(i), surface = layer.surface(i)
+            guard point.y >= floor - 8, point.y <= surface + 18 else { continue }
+            let distance = point.y > surface ? point.y - surface : 0
+            if best == nil || distance < best!.distance { best = (layer, distance) }
+        }
+        guard let layer = best?.layer else { return false }
+        if let index = snowmen.firstIndex(where: { $0.layer === layer && abs(layer.heapX + $0.x - point.x) < r * 2.2 }) {
+            return growSnowman(index)
+        }
+        if snowmen.count >= SnowmanLook.most { crumbleSnowman(0, direction: 0) }
+        let seed = Int(random.next() * 1000)
+        snowmen.append(ForkSnowman(layer: layer, x: point.x - layer.heapX, outfit: seed % SnowmanLook.outfits.count,
+                                   facing: seed % 2 == 0 ? 1 : -1, feet: point))
+        return growSnowman(snowmen.count - 1)
+    }
+
+    private func growSnowman(_ index: Int) -> Bool {
+        let r = snowmanRadius
+        let man = snowmen[index]
+        if man.parts >= SnowmanLook.dressed {
+            man.outfit = (man.outfit + 1) % SnowmanLook.outfits.count
+            man.age = SnowmanLook.pop * 0.4
+            restyled = true
+            return true
+        }
+        // The balls take their snow from the drift around him, the deeper columns giving more: the dent shows.
+        if man.parts < 3, layers.contains(where: { $0 === man.layer }) {
+            let layer = man.layer
+            let radius = SnowmanLook.balls(r)[man.parts].radius
+            var wanted = Float.pi * radius * radius * 0.35
+            let reach = Int((radius * 2.6 / layer.columnWidth).rounded(.up))
+            if let centre = layer.index(at: layer.heapX + man.x) {
+                for step in 0...reach {
+                    for side in [-1, 1] where !(step == 0 && side == 1) {
+                        let i = centre + side * step
+                        guard i >= 0, i < layer.count, wanted > 0 else { continue }
+                        let falloff = 1 - Float(step) / (Float(reach) + 1)
+                        let take = min(layer.heights[i] * 0.6 * falloff, wanted / layer.columnWidth)
+                        layer.set(i, layer.heights[i] - take)
+                        wanted -= take * layer.columnWidth
+                    }
+                }
+                layer.refreshTop()
+                heightsChanged = true
+            }
+        }
+        man.parts += 1
+        man.age = 0
+        man.leanVelocity += 0.6 * man.facing
+        restyled = true
+        return true
+    }
+
+    fileprivate func tendSnowmen(dt: Float) {
+        guard !snowmen.isEmpty else { return }
+        let r = snowmanRadius
+        var fallen: [Int] = []
+        for (index, man) in snowmen.enumerated() {
+            man.age += dt
+            guard layers.contains(where: { $0 === man.layer }) else {
+                // Off to another Space, he waits with the window's snow; gone for good, he falls.
+                let waiting = dormant.values.contains(where: { $0.ledge === man.layer })
+                man.shown = false
+                if !waiting { fallen.append(index) }
+                continue
+            }
+            let layer = man.layer
+            let velocity = layer.trackVelocity + layer.offsetVelocity
+            if abs(velocity.x) > SnowmanLook.yank || abs(velocity.y) > SnowmanLook.yank {
+                fallen.append(index)
+                continue
+            }
+            let x = layer.heapX + man.x
+            guard let i = layer.index(at: x) else {
+                fallen.append(index)
+                continue
+            }
+            let sunk = min(layer.heights[i], r * 0.5) * 0.6
+            man.feet = SIMD2(x, layer.floor(i) + sunk)
+            let hidden = layer.occluders.contains(where: { x >= $0.x && x <= $0.z && man.feet.y + r >= $0.y && man.feet.y <= $0.w })
+            man.shown = layer.visible[i] && !hidden
+            // A spring pulls him upright; the window's sideways motion pushes the other way, as on a train.
+            let push = min(max(-velocity.x * 0.00045, -0.5), 0.5)
+            let accel = (push - man.lean) * 90 - man.leanVelocity * 9
+            man.leanVelocity += accel * dt
+            man.lean = min(max(man.lean + man.leanVelocity * dt, -0.45), 0.45)
+        }
+        for index in fallen.reversed() { crumbleSnowman(index, direction: 0) }
+        if snowmen.contains(where: { $0.age < SnowmanLook.pop * 1.4 || abs($0.lean) > 0.002 || abs($0.leanVelocity) > 0.01 }) {
+            restyled = true
+        }
+    }
+
+    fileprivate func crumbleSnowmen(direction: Float) {
+        for index in snowmen.indices.reversed() { crumbleSnowman(index, direction: direction) }
+    }
+
+    private func crumbleSnowman(_ index: Int, direction: Float) {
+        let man = snowmen.remove(at: index)
+        guard man.shown else { return }
+        let r = snowmanRadius
+        for (part, ball) in SnowmanLook.balls(r).prefix(min(man.parts, 3)).enumerated() {
+            let at = man.feet + SIMD2(man.lean * ball.center, ball.center)
+            let velocity = SIMD2<Float>(direction * 420 + (Float(part) - 1) * 30, 40 + Float(part) * 25)
+            release(Float.pi * ball.radius * ball.radius * 0.3, at: at, velocity: velocity, spread: SIMD2(ball.radius, ball.radius), scatter: 0.6)
+        }
+        restyled = true
+    }
+
+    /// The height of a snowman on drift `layer` standing within `reach` ahead of `front`, going `direction`.
+    fileprivate func snowmanAhead(on layer: SnowLayer, front: Float, direction: Float, reach: Float) -> Float? {
+        let r = snowmanRadius
+        return snowmen.filter { $0.layer === layer && $0.shown }.filter {
+            let ahead = ($0.feet.x - front) * direction
+            return ahead > -r && ahead < reach + r
+        }.map { man -> Float in
+            let top = SnowmanLook.balls(r)[max(min(man.parts, 3), 1) - 1]
+            return top.center + top.radius * (man.parts > 3 ? 1.9 : 1)
+        }.max()
+    }
+
+    fileprivate var snowmanSpriteCount: Int { snowmen.count * SnowmanLook.spritesEach }
+
+    fileprivate func writeSnowmen(into buffer: UnsafeMutablePointer<Sprite>, from start: Int, capacity: Int) -> Int {
+        var count = start
+        let r = snowmanRadius
+        for man in snowmen where man.shown && man.parts > 0 {
+            for sprite in drawSnowman(man, r).prefix(SnowmanLook.spritesEach) {
+                guard count < capacity else { return count }
+                buffer[count] = sprite
+                count += 1
+            }
+        }
+        return count
+    }
+
+    /// His sprites, back to front, for a bottom ball of radius `r`.
+    private func drawSnowman(_ man: ForkSnowman, _ r: Float) -> [Sprite] {
+        var out: [Sprite] = []
+        let parts = man.parts
+        func grown(_ part: Int) -> Float { part + 1 < parts ? 1 : SnowmanLook.pop(man.age / SnowmanLook.pop) }
+        let b = SnowmanLook.balls(r)
+        let (c1, r1) = b[0], (c2, r2) = b[1], (c3, r3) = b[2]
+        // Leaning, what is higher is further over.
+        func at(_ height: Float, _ x: Float) -> SIMD2<Float> { man.feet + SIMD2(x + man.lean * height, height) }
+        let f = man.facing
+        let outfit = SnowmanLook.outfits[man.outfit]
+        let dressed = parts > 3
+        let dress: Float = dressed ? grown(3) : 0
+
+        // Twig arms behind the middle ball, reaching up and out.
+        if dressed {
+            for side: Float in [-1, 1] {
+                let from = SIMD2<Float>(side * 0.7 * r2, c2 + 0.05 * r2)
+                let to = SIMD2<Float>(side * (0.7 + 1.15 * dress) * r2, c2 + (0.05 + 0.75 * dress) * r2)
+                for k in 0..<14 {
+                    let t = Float(k) / 13
+                    let p = from + (to - from) * t
+                    out.append(SnowmanLook.dot(at(p.y, p.x), r * (0.075 - 0.02 * t), SnowmanLook.twig, soft: 0.25))
+                }
+                for (dx, dy) in [(Float(0.22), Float(0.26)), (Float(0.3), Float(-0.02))] {
+                    for k in 1...4 {
+                        let t = Float(k) / 4
+                        let p = to + SIMD2(side * dx * r2 * t * dress, dy * r2 * t * dress)
+                        out.append(SnowmanLook.dot(at(p.y, p.x), r * 0.05, SnowmanLook.twig, soft: 0.25))
+                    }
+                }
+            }
+        }
+        // A soft shadow where he stands.
+        var shadow = Sprite(position: man.feet + SIMD2(0, 0.15 * r1), size: r1 * 1.05 * grown(0), alpha: 0.18, soft: 1)
+        shadow.tintAmount = 1
+        shadow.tintRed = 0.35
+        shadow.tintGreen = 0.45
+        shadow.tintBlue = 0.62
+        out.append(shadow)
+        let s0 = grown(0)
+        out.append(SnowmanLook.ball(at(c1 * s0, 0), r1 * s0))
+        if parts >= 2 {
+            let s = grown(1)
+            let height = c1 + (c2 - c1) * s
+            out.append(SnowmanLook.ball(at(height, 0), r2 * s))
+            if s > 0.8 {
+                for k: Float in [0.25, -0.2] {
+                    out.append(SnowmanLook.dot(at(height + k * r2, f * 0.08 * r2), r2 * 0.1, SnowmanLook.coal, soft: 0.3))
+                }
+            }
+        }
+        if parts >= 3 {
+            let s = grown(2)
+            let height = c2 + (c3 - c2) * s
+            // His hat sits half behind his head: drawn first, the head hides its lower half.
+            if dressed { out.append(SnowmanLook.dot(at(height + 0.5 * r3, -f * 0.05 * r3), r3 * 0.82 * dress, outfit.hat, soft: 0.12)) }
+            out.append(SnowmanLook.ball(at(height, 0), r3 * s))
+            if s > 0.75 {
+                func face(_ x: Float, _ y: Float) -> SIMD2<Float> { at(height + y * r3, (x + f * 0.16) * r3) }
+                for x: Float in [-0.3, 0.3] {
+                    out.append(SnowmanLook.dot(face(x, 0.18), r3 * 0.11, SnowmanLook.coal, soft: 0.2))
+                    out.append(SnowmanLook.dot(face(x + 0.04, 0.22), r3 * 0.035, SIMD3(1, 1, 1), soft: 0.4, alpha: 0.9))
+                }
+                for x: Float in [-0.48, 0.48] {
+                    out.append(SnowmanLook.dot(face(x, -0.08), r3 * 0.15, SnowmanLook.blush, soft: 1, alpha: 0.45))
+                }
+                for k in 0..<5 {
+                    let t = (Float(k) / 4 - 0.5) * 1.1
+                    let y: Float = -0.3 - 0.12 * max(1 - t * t * 3.3, 0) + 0.06
+                    out.append(SnowmanLook.dot(face(t * 0.42, y), r3 * 0.055, SnowmanLook.coal, soft: 0.35))
+                }
+                for k in 0..<4 {
+                    let t = Float(k) / 3
+                    out.append(SnowmanLook.dot(face(f * (0.1 + 0.62 * t), 0), r3 * (0.14 - 0.08 * t), SnowmanLook.carrot, soft: 0.2))
+                }
+            }
+            if dressed {
+                out.append(SnowmanLook.dot(at(height + (0.5 + 0.86 * dress) * r3, -f * 0.1 * r3), r3 * 0.24 * dress, SIMD3(0.98, 0.98, 1), soft: 0.5))
+                for k in 0..<9 {
+                    let t = Float(k) / 8 - 0.5
+                    out.append(SnowmanLook.dot(at(height + 0.56 * r3, (t * 1.6 - f * 0.05) * r3), r3 * 0.2 * dress, outfit.hat, soft: 0.25))
+                }
+                let neck = c2 + 0.82 * r2
+                for k in 0..<11 {
+                    let t = Float(k) / 10 - 0.5
+                    out.append(SnowmanLook.dot(at(neck - 0.1 * r2 * (1 - 4 * t * t), t * 1.3 * r2), r2 * 0.19 * dress, outfit.scarf, soft: 0.3))
+                }
+                for k in 0..<6 {
+                    let t = Float(k) / 5
+                    out.append(SnowmanLook.dot(at(neck - (0.15 + 0.55 * t) * r2 * dress, -f * (0.38 + 0.1 * t) * r2), r2 * 0.15 * dress, outfit.scarf, soft: 0.3))
+                }
+            }
+        }
+        return out
+    }
+}
+
+// MARK: Snowplow
+
+private enum PlowKind {
+    case truck, snowcat
+
+    /// From its middle to the blade's tip and to its back, in the pictures' units.
+    var front: Float { self == .truck ? 71 : 63 }
+    var back: Float { self == .truck ? 64 : 50 }
+    var beacons: [SIMD2<Float>] { self == .truck ? [SIMD2(10, 70)] : [SIMD2(-11, 73), SIMD2(-22, 73)] }
+    var firstPicture: Int { self == .truck ? 0 : 4 }
+}
+
+private enum PlowStage {
+    case driving(x: Float)
+    case dropping(x: Float, height: Float, speed: Float)
+    case falling(position: SIMD2<Float>, velocity: SIMD2<Float>, spin: Float)
+    case leaving(x: Float)
+}
+
+fileprivate final class ForkPlow {
+    let kind: PlowKind
+    /// The drifts still to clear, the one it is on first.
+    var route: [SnowLayer]
+    var direction: Float
+    var stage: PlowStage = .driving(x: 0)
+    var clock: Float = 0
+    var rolled: Float = 0
+    var hop: Float = 0
+    var hopHeight: Float = 0
+    var bounce: (height: Float, speed: Float) = (0, 0)
+    var position = SIMD2<Float>(-1000, -1000)
+    var tilt: Float = 0
+    var shown = false
+
+    init(kind: PlowKind, route: [SnowLayer], direction: Float) {
+        self.kind = kind
+        self.route = route
+        self.direction = direction
+    }
+
+    var falling: Bool { if case .falling = stage { return true } else { return false } }
+}
+
+private enum PlowRules {
+    /// Points in a picture's own units.
+    static let unit: Float = 0.6
+    /// The pictures reach this far below the ground, for the shadow, in units.
+    static let below: Float = 6
+    static let speed: Float = 110
+    static let keep: Float = 0.4
+    static let mostWindows = 6
+    static let hop: Float = 0.6
+}
+
+extension SnowSimulation {
+    /// Sends the snowplow out along the drift at the bottom of the screen, then over windows with snow on them when
+    /// `windows`. Returns false when one is already out or there is no snow for it.
+    @discardableResult
+    func sendPlow(windows: Bool) -> Bool {
+        guard plow == nil else { return false }
+        var route: [SnowLayer] = []
+        if ground.top > 0.8 { route.append(ground) }
+        if windows {
+            let ledges = ledgeList.filter { $0.top > 1.5 && $0.visible.filter { $0 }.count * 3 > $0.count && !$0.isDock }
+                .sorted { $0.base.y > $1.base.y }
+            route += ledges.prefix(PlowRules.mostWindows)
+        }
+        guard !route.isEmpty else { return false }
+        let plow = ForkPlow(kind: random.next() < 0.5 ? .truck : .snowcat, route: route, direction: random.next() < 0.5 ? 1 : -1)
+        startLeg(plow)
+        self.plow = plow
+        restyled = true
+        return true
+    }
+
+    var plowing: Bool { plow != nil }
+
+    private func startLeg(_ plow: ForkPlow) {
+        guard let layer = plow.route.first else { return }
+        let u = PlowRules.unit
+        if layer === ground {
+            let off = max(plow.kind.front, plow.kind.back) * u + 10
+            plow.stage = .driving(x: plow.direction > 0 ? -off : layer.width + off)
+        } else {
+            // It drives toward the nearer side of the screen, so it lands with room left to drive off.
+            let middle = layer.base.x + layer.width / 2
+            plow.direction = middle < width / 2 ? -1 : 1
+            let x = plow.direction > 0 ? plow.kind.back * u * 0.6 : layer.width - plow.kind.back * u * 0.6
+            plow.stage = .dropping(x: x, height: 220, speed: 0)
+        }
+        plow.hop = 0
+    }
+
+    private func nextLeg(_ plow: ForkPlow) -> Bool {
+        if !plow.route.isEmpty { plow.route.removeFirst() }
+        guard !plow.route.isEmpty else { return false }
+        startLeg(plow)
+        return true
+    }
+
+    fileprivate func tendPlow(dt: Float) {
+        guard let plow else { return }
+        plow.clock += dt
+        if !movePlow(plow, dt: dt) { self.plow = nil }
+        restyled = true
+        heightsChanged = true
+    }
+
+    private func plowGround(_ layer: SnowLayer, _ i: Int) -> Float {
+        layer.floor(i) + min(layer.heights[i], PlowRules.keep)
+    }
+
+    private func plowFloor(_ layer: SnowLayer, at x: Float) -> Float {
+        layer.index(at: x).map { plowGround(layer, $0) } ?? layer.base.y
+    }
+
+    private func movePlow(_ plow: ForkPlow, dt: Float) -> Bool {
+        let u = PlowRules.unit
+        let speed = PlowRules.speed
+        if plow.bounce.height > 0 || plow.bounce.speed > 0 {
+            plow.bounce.speed -= 900 * dt
+            plow.bounce.height += plow.bounce.speed * dt
+            if plow.bounce.height <= 0 { plow.bounce = (0, 0) }
+        }
+        switch plow.stage {
+        case .falling(var position, var velocity, var spin):
+            velocity.y -= 1000 * dt
+            position += velocity * dt
+            spin += plow.direction * -2.4 * dt
+            plow.tilt = min(max(spin, -0.6), 0.6)
+            plow.position = position
+            plow.shown = true
+            if velocity.y < 0, let i = ground.index(at: position.x), position.y <= plowGround(ground, i) {
+                // Lands on its wheels with a bump and a puff, and drives off along the ground.
+                let floor = plowGround(ground, i)
+                plow.tilt = 0
+                plow.position.y = floor
+                plow.bounce = (0.1, min(-velocity.y * 0.22, 220))
+                puffPlow(at: SIMD2(position.x, floor), scale: 1)
+                plow.stage = .leaving(x: position.x - ground.base.x)
+            } else if position.y < -120 {
+                return nextLeg(plow)
+            } else {
+                plow.stage = .falling(position: position, velocity: velocity, spin: spin)
+            }
+            return true
+        case .dropping(let x, var height, var falling):
+            guard let layer = plow.route.first, layers.contains(where: { $0 === layer }) else { return nextLeg(plow) }
+            falling += 1100 * dt
+            height -= falling * dt
+            let at = layer.base.x + x
+            let floor = plowFloor(layer, at: at)
+            if height <= 0 {
+                plow.bounce = (0.1, min(falling * 0.25, 200))
+                // Landing, it knocks the snow off where it comes down, back to blade.
+                let back = plow.kind.back * u, front = plow.kind.front * u
+                if plow.direction > 0 { _ = scrapePlow(layer, from: x - back - 4, to: x + front) } else { _ = scrapePlow(layer, from: x - front, to: x + back + 4) }
+                puffPlow(at: SIMD2(at, floor), scale: 0.7)
+                plow.stage = .driving(x: x)
+                height = 0
+            } else {
+                plow.stage = .dropping(x: x, height: height, speed: falling)
+            }
+            plow.position = SIMD2(at, floor + height)
+            plow.tilt = 0
+            plow.shown = layer.index(at: at).map { layer.visible[$0] } ?? true
+            return true
+        case .driving(let x), .leaving(let x):
+            var leaving = false
+            if case .leaving = plow.stage { leaving = true }
+            let layer: SnowLayer
+            if leaving {
+                layer = ground
+            } else if let first = plow.route.first, layers.contains(where: { $0 === first }) {
+                layer = first
+            } else {
+                // Its window went from under it: it falls.
+                plow.stage = .falling(position: plow.position, velocity: SIMD2(plow.direction * speed * 0.6, 0), spin: 0)
+                return true
+            }
+            let moved = plow.direction * speed * dt
+            let x2 = x + moved
+            plow.rolled += abs(moved)
+            let front = plow.kind.front * u
+            let scraped = scrapePlow(layer, from: x + plow.direction * front, to: x2 + plow.direction * front)
+            let base = layer.base.x
+            let bladeX = base + x2 + plow.direction * front
+            sprayPlow(at: SIMD2(bladeX, plowFloor(layer, at: bladeX)), direction: plow.direction, scraped: scraped)
+            hopSnowmen(plow, layer: layer, blade: bladeX, dt: dt)
+            let middle = base + x2
+            let floor = plowFloor(layer, at: middle)
+            let hop = plow.hop > 0 ? 4 * plow.hopHeight * plow.hop * (1 - plow.hop) : 0
+            plow.position = SIMD2(middle, floor + hop + plow.bounce.height)
+            plow.tilt = sin(plow.clock * 8) * 0.012 + (plow.hop > 0 ? plow.direction * (0.5 - plow.hop) * 0.35 : 0)
+            plow.shown = layer.index(at: middle).map { layer.visible[$0] } ?? true
+            let off = max(plow.kind.front, plow.kind.back) * u + 10
+            if layer === ground {
+                let gone = plow.direction > 0 ? (x2 > layer.width + off) : (x2 < -off)
+                if gone { return nextLeg(plow) }
+            } else if plow.direction > 0 ? (x2 > layer.width) : (x2 < 0) {
+                plow.stage = .falling(position: plow.position, velocity: SIMD2(plow.direction * speed, 60), spin: 0)
+                return true
+            }
+            plow.stage = leaving ? .leaving(x: x2) : .driving(x: x2)
+            return true
+        }
+    }
+
+    /// Clears the columns of `layer` between `from` and `to`, from its left; returns the snow taken, in square points.
+    private func scrapePlow(_ layer: SnowLayer, from: Float, to: Float) -> Float {
+        let left = min(from, to), right = max(from, to)
+        var taken: Float = 0
+        let first = Int(max((left / layer.columnWidth).rounded(.down), 0))
+        let last = min(Int(max((right / layer.columnWidth).rounded(.up), 0)), layer.count)
+        if first < last {
+            for i in first..<last where layer.heights[i] > PlowRules.keep {
+                taken += (layer.heights[i] - PlowRules.keep) * layer.columnWidth
+                layer.set(i, PlowRules.keep)
+            }
+        }
+        if taken > 0 { layer.refreshTop() }
+        return taken
+    }
+
+    private func sprayPlow(at blade: SIMD2<Float>, direction: Float, scraped: Float) {
+        let whole = Int(min(scraped / 14, 6))
+        let clumps = whole + (random.next() < (scraped / 14).truncatingRemainder(dividingBy: 1) ? 1 : 0)
+        let powder = Int(min(scraped / 6, 8))
+        for k in 0..<(clumps + powder) where motes.count < 1500 {
+            let clump = k < clumps
+            let up = random.range(150, 320) * (clump ? 1 : 0.6)
+            let out = direction * random.range(40, 180) + random.range(-30, 30)
+            let size = clump ? random.range(1.6, 3.2) : random.range(0.8, 1.6)
+            let at = blade + SIMD2(direction * 2, random.range(2, 14))
+            var mote = Mote(position: at, velocity: SIMD2(out, up), size: size, alpha: clump ? 1 : 0.75,
+                            life: clump ? random.range(1, 1.8) : random.range(0.5, 0.9))
+            if clump {
+                mote.chunk = true
+                mote.floor = blade.y - 2
+                mote.soft = 0.3
+            }
+            motes.append(mote)
+        }
+    }
+
+    private func puffPlow(at point: SIMD2<Float>, scale: Float) {
+        for _ in 0..<18 where motes.count < 1500 {
+            let angle = random.range(0.1, Float.pi - 0.1)
+            let speed = random.range(40, 150) * scale
+            motes.append(Mote(position: point + SIMD2(random.range(-30, 30) * scale, random.range(0, 8) * scale),
+                              velocity: SIMD2(cos(angle) * speed, sin(angle) * speed), size: random.range(1, 2.4) * scale, alpha: 0.8,
+                              life: random.range(0.5, 1)))
+        }
+    }
+
+    private func hopSnowmen(_ plow: ForkPlow, layer: SnowLayer, blade: Float, dt: Float) {
+        if plow.hop > 0 {
+            let length = (plow.kind.front + plow.kind.back) * PlowRules.unit
+            let duration = max(PlowRules.hop, (length + 30) / PlowRules.speed)
+            plow.hop += dt / duration
+            if plow.hop >= 1 {
+                plow.hop = 0
+                puffPlow(at: SIMD2(plow.position.x, plowFloor(layer, at: plow.position.x)), scale: 0.6)
+            }
+            return
+        }
+        if let height = snowmanAhead(on: layer, front: blade, direction: plow.direction, reach: 30) {
+            plow.hop = 0.001
+            plow.hopHeight = height + 16
+        }
+    }
+
+    fileprivate func writePlow(into buffer: UnsafeMutablePointer<Sprite>, from start: Int, capacity: Int) -> Int {
+        guard let plow, plow.shown else { return start }
+        var count = start
+        let u = PlowRules.unit
+        let c = cos(plow.tilt), s = sin(plow.tilt)
+        for (k, beacon) in plow.kind.beacons.enumerated() where count < capacity {
+            // Two beacons blink in turn.
+            let blink = pow(sin(plow.clock * 5 + Float(k) * .pi) * 0.5 + 0.5, 2)
+            let x = beacon.x * plow.direction * u, y = beacon.y * u
+            var glow = Sprite(position: plow.position + SIMD2(x * c - y * s, x * s + y * c), size: 15, alpha: 0.5 * blink, soft: 1)
+            glow.tintAmount = 1
+            glow.tintRed = 1
+            glow.tintGreen = 0.5
+            glow.tintBlue = 0.05
+            buffer[count] = glow
+            count += 1
+        }
+        return count
+    }
+
+    /// What is drawn as whole pictures: the sausages' bases and the plow's body.
+    var forkPictures: [PictureSprite] {
+        var pictures = sausages.map { sausage -> PictureSprite in
+            PictureSprite(picture: 8, anchor: sausage.position + sausage.up * -SausageRules.baseBelow, angle: sausage.angle, flipped: false)
+        }
+        if let plow, plow.shown {
+            let u = PlowRules.unit
+            let frame = Int(plow.rolled / 4) % 4
+            let down = -PlowRules.below * u
+            let anchor = plow.position + SIMD2(-down * sin(plow.tilt), down * cos(plow.tilt))
+            pictures.append(PictureSprite(picture: plow.kind.firstPicture + frame, anchor: anchor, angle: plow.tilt, flipped: plow.direction < 0))
+        }
+        return pictures
+    }
+}
+
+// MARK: Prank sausage
+
+private enum SausageRules {
+    static let baseBelow: Float = 1.2
+    static let baseHeight: Float = 12
+    static let baseWidth: Float = 30
+    static let points = 12
+    static let length: Float = 50
+    static let radius: Float = 6.4
+    static let most = 6
+    static let spritesEach = 64
+    static let flight: Float = 1.1
+    static let gravity: Float = 900
+    static let spring: Float = 2500
+    static let skin = SIMD3<Float>(0.95, 0.72, 0.6)
+    static let skinLight = SIMD3<Float>(1.0, 0.86, 0.78)
+    static let skinDark = SIMD3<Float>(0.84, 0.55, 0.45)
+}
+
+private enum SausageFlight {
+    case flying(from: SIMD2<Float>, to: SIMD2<Float>, elapsed: Float)
+    case stuck(rest: Float)
+}
+
+fileprivate final class ForkSausage {
+    var flight: SausageFlight
+    var position: SIMD2<Float>
+    var angle: Float
+    var spin: Float
+    var points: [SIMD2<Float>]
+    var previous: [SIMD2<Float>]
+    var cursor: SIMD2<Float>?
+    var motion: Float = .greatestFiniteMagnitude
+
+    init(from: SIMD2<Float>, to: SIMD2<Float>, angle: Float, spin: Float) {
+        flight = .flying(from: from, to: to, elapsed: 0)
+        position = from
+        self.angle = angle
+        self.spin = spin
+        points = []
+        previous = []
+        let root = self.root, up = self.up
+        points = (0..<SausageRules.points).map { root + up * (SausageRules.length * Float($0) / Float(SausageRules.points - 1)) }
+        previous = points
+    }
+
+    var up: SIMD2<Float> { SIMD2(-sin(angle), cos(angle)) }
+    var root: SIMD2<Float> { position + up * SausageRules.baseHeight }
+    var stuck: Bool { if case .stuck = flight { return true } else { return false } }
+
+    var bounds: SIMD4<Float> {
+        let half = SausageRules.baseWidth / 2
+        var b = SIMD4<Float>(position.x - half, position.y - half, position.x + half, position.y + half)
+        for p in points {
+            b.x = min(b.x, p.x - SausageRules.radius)
+            b.y = min(b.y, p.y - SausageRules.radius)
+            b.z = max(b.z, p.x + SausageRules.radius)
+            b.w = max(b.w, p.y + SausageRules.radius)
+        }
+        return b
+    }
+}
+
+extension SnowSimulation {
+    /// A sausage sent by a friend flies in from `from`, where the friend's snowman stands, or from a side of the screen
+    /// when that is not known, and sticks to a random spot.
+    func sendSausage(from origin: SIMD2<Float>?) {
+        if sausages.count >= SausageRules.most { sausages.removeFirst() }
+        let left = random.next() < 0.5
+        let from = origin ?? SIMD2(left ? -40 : width + 40, height * random.range(0.2, 0.5))
+        let to = SIMD2(random.range(0.12, 0.88) * width, random.range(0.25, 0.8) * height)
+        let angle = random.range(-1, 1)
+        let spin = (to.x > from.x ? -1 : 1) * random.range(7, 12)
+        sausages.append(ForkSausage(from: from, to: to, angle: angle, spin: spin))
+        restyled = true
+    }
+
+    /// An Option-Command-click at `point`: the sausage there vanishes in a puff. Returns whether there was one.
+    @discardableResult
+    func removeSausage(at point: SIMD2<Float>) -> Bool {
+        guard let index = sausages.firstIndex(where: {
+            let b = $0.bounds
+            return point.x >= b.x - 6 && point.x <= b.z + 6 && point.y >= b.y - 6 && point.y <= b.w + 6
+        }) else { return false }
+        let sausage = sausages.remove(at: index)
+        for k in 0..<(SausageRules.points + 3) {
+            let at = k < SausageRules.points ? sausage.points[k] : sausage.position + SIMD2(Float(k - SausageRules.points) * 8 - 8, 4)
+            for _ in 0..<4 where motes.count < 1500 {
+                let angle = random.range(0, 2 * .pi)
+                let speed = random.range(40, 200)
+                motes.append(Mote(position: at, velocity: SIMD2(cos(angle) * speed, sin(angle) * speed + 60), size: random.range(1.2, 3), alpha: 0.9,
+                                  life: random.range(0.4, 0.9)))
+            }
+        }
+        restyled = true
+        return true
+    }
+
+    fileprivate var sausagesLively: Bool {
+        sausages.contains { !$0.stuck || abs($0.spin) > 0.02 || $0.motion > 0.03 }
+    }
+
+    fileprivate func tendSausages(dt: Float, cursor: SIMD2<Float>) {
+        guard !sausages.isEmpty else { return }
+        let steps = min(max(Int((dt / (1.0 / 120.0)).rounded(.up)), 1), 8)
+        let h = dt / Float(steps)
+        var boings: [SIMD2<Float>] = []
+        for sausage in sausages {
+            // A cursor that jumped, or came from off the screen, pushes from where it is, not along the way.
+            let last = sausage.cursor.flatMap { forkLength(cursor - $0) < 300 ? $0 : nil } ?? cursor
+            let speed = (cursor - last) / max(dt, 0.0001)
+            let before = sausage.points
+            for step in 0..<steps {
+                let t = Float(step + 1) / Float(steps)
+                if stepSausage(sausage, dt: h, cursor: last + (cursor - last) * t, speed: speed) { boings.append(sausage.position) }
+            }
+            sausage.cursor = cursor
+            sausage.motion = zip(sausage.points, before).map { forkLength($0 - $1) }.max() ?? 0
+        }
+        for at in boings {
+            for _ in 0..<12 where motes.count < 1500 {
+                let angle = random.range(0, 2 * .pi)
+                let speed = random.range(30, 110)
+                motes.append(Mote(position: at, velocity: SIMD2(cos(angle) * speed, sin(angle) * speed), size: random.range(0.9, 1.8), alpha: 0.7,
+                                  life: random.range(0.3, 0.6)))
+            }
+        }
+        if sausagesLively { restyled = true }
+    }
+
+    /// Moves a sausage on by `dt`, the cursor at `cursor` moving at `speed`; returns whether it stuck just now.
+    private func stepSausage(_ sausage: ForkSausage, dt: Float, cursor: SIMD2<Float>, speed: SIMD2<Float>) -> Bool {
+        var stuckNow = false
+        let points = SausageRules.points
+        switch sausage.flight {
+        case .flying(let from, let to, let elapsed):
+            let elapsed = elapsed + dt
+            let t = min(elapsed / SausageRules.flight, 1)
+            // An arc that rises and comes down onto the spot.
+            let lift = 0.5 * SausageRules.gravity * SausageRules.flight * SausageRules.flight * t * (1 - t)
+            sausage.position = from + (to - from) * t + SIMD2(0, lift)
+            sausage.angle += sausage.spin * dt
+            if t >= 1 {
+                // It slaps on at a slant and boings toward upright.
+                let rest = min(max(atan2(sin(sausage.angle), cos(sausage.angle)) * 0.35, -0.45), 0.45)
+                let turn: Float = sausage.spin < 0 ? -1 : 1
+                sausage.flight = .stuck(rest: rest)
+                sausage.angle = rest + turn * 0.5
+                sausage.spin = -turn * 6
+                let root = sausage.root, up = sausage.up
+                let segment = SausageRules.length / Float(points - 1)
+                for i in 0..<points { sausage.points[i] = root + up * (segment * Float(i)) }
+                // The sausage whips on with the slap.
+                for i in 1..<points {
+                    sausage.previous[i] = sausage.points[i] - SIMD2(turn * 2.2 * Float(i) / Float(points), 0)
+                }
+                stuckNow = true
+            } else {
+                sausage.flight = .flying(from: from, to: to, elapsed: elapsed)
+            }
+        case .stuck(let rest):
+            // The base wobbles a little on its sucker and settles.
+            sausage.spin += (-(sausage.angle - rest) * 160 - sausage.spin * 7) * dt
+            sausage.angle += sausage.spin * dt
+        }
+        let root = sausage.root, up = sausage.up
+        let segment = SausageRules.length / Float(points - 1)
+        // Flying, it keeps straight; it goes soft once it sticks.
+        guard sausage.stuck else {
+            for i in 0..<points { sausage.points[i] = root + up * (segment * Float(i)) }
+            sausage.previous = sausage.points
+            return stuckNow
+        }
+        for i in 1..<points {
+            let p = sausage.points[i]
+            let moved = (p - sausage.previous[i]) * 0.985
+            // A spring toward standing straight, stiffer near the base and looser toward the tip.
+            let target = root + up * (segment * Float(i))
+            let spring = (target - p) * (SausageRules.spring * (1 - 0.55 * Float(i) / Float(points)) * dt * dt)
+            sausage.previous[i] = p
+            sausage.points[i] = p + moved + spring
+        }
+        sausage.previous[0] = sausage.points[0]
+        // The cursor pushes the points it runs into, and drags them along with its speed.
+        for i in 1..<points {
+            let away = sausage.points[i] - cursor
+            let distance = forkLength(away)
+            let reach = SausageRules.radius + 3
+            if distance < reach && distance > 0.001 {
+                sausage.points[i] += away / distance * (reach - distance) * 0.8 + speed * dt * 0.5
+            }
+        }
+        sausage.points[0] = root
+        for _ in 0..<3 {
+            for i in 1..<points {
+                let delta = sausage.points[i] - sausage.points[i - 1]
+                let distance = max(forkLength(delta), 0.0001)
+                // Soft, so it only keeps the sausage from stretching when knocked, and never fights the spring.
+                let fix = delta * ((distance - segment) / distance * 0.6)
+                if i == 1 {
+                    sausage.points[i] -= fix
+                } else {
+                    sausage.points[i - 1] += fix * 0.5
+                    sausage.points[i] -= fix * 0.5
+                }
+            }
+            sausage.points[0] = root
+        }
+        // However hard it is knocked, it stretches a little at most.
+        for i in 1..<points {
+            let delta = sausage.points[i] - sausage.points[i - 1]
+            let distance = forkLength(delta)
+            if distance > segment * 1.12 { sausage.points[i] = sausage.points[i - 1] + delta * (segment * 1.12 / distance) }
+        }
+        return stuckNow
+    }
+
+    fileprivate var sausageSpriteCount: Int { sausages.count * SausageRules.spritesEach }
+
+    fileprivate func writeSausages(into buffer: UnsafeMutablePointer<Sprite>, from start: Int, capacity: Int) -> Int {
+        var count = start
+        for sausage in sausages {
+            for sprite in drawSausage(sausage).prefix(SausageRules.spritesEach) {
+                guard count < capacity else { return count }
+                buffer[count] = sprite
+                count += 1
+            }
+        }
+        return count
+    }
+
+    /// Its sprites, back to front: a dark outline, the body, then a highlight along its lit side.
+    private func drawSausage(_ sausage: ForkSausage) -> [Sprite] {
+        func blob(_ position: SIMD2<Float>, _ size: Float, _ color: SIMD3<Float>, _ amount: Float) -> Sprite {
+            var sprite = Sprite(position: position, size: size, alpha: 1, soft: -0.5)
+            sprite.tintAmount = amount
+            sprite.tintRed = color.x
+            sprite.tintGreen = color.y
+            sprite.tintBlue = color.z
+            return sprite
+        }
+        let points = sausage.points
+        let radius = SausageRules.radius
+        var along: [SIMD2<Float>] = []
+        for i in 1..<points.count {
+            let a = points[i - 1], b = points[i]
+            let pieces = max(Int((forkLength(b - a) / (radius * 0.45)).rounded(.up)), 1)
+            for k in 0..<pieces { along.append(a + (b - a) * (Float(k) / Float(pieces))) }
+        }
+        along.append(points[points.count - 1])
+        let n = along.count
+        func thickness(_ k: Int) -> Float {
+            let t = Float(k) / Float(max(n - 1, 1))
+            return radius * (0.92 + 0.12 * sin(t * .pi) - 0.06 * t)
+        }
+        let step = max(n / 18, 1)
+        var out: [Sprite] = []
+        for k in stride(from: 0, to: n, by: step) { out.append(blob(along[k], thickness(k) + 0.8, SausageRules.skinDark, 1)) }
+        for k in stride(from: 0, to: n, by: step) { out.append(blob(along[k], thickness(k), SausageRules.skin, 0.92)) }
+        if n > 2 * step {
+            for k in stride(from: step, to: n - step, by: step) {
+                let direction = along[min(k + 1, n - 1)] - along[max(k - 1, 0)]
+                let normal = SIMD2(-direction.y, direction.x) / max(forkLength(direction), 0.0001)
+                let lit = normal.x * -0.6 + normal.y * 0.8 > 0 ? normal : -normal
+                out.append(blob(along[k] + lit * thickness(k) * 0.42, thickness(k) * 0.32, SausageRules.skinLight, 0.95))
+            }
+        }
+        return out
+    }
+
+    /// The fork's sprites after the rest, and how many it may add.
+    fileprivate var forkSpriteCount: Int { snowmanSpriteCount + (plow == nil ? 0 : 4) + sausageSpriteCount }
+
+    fileprivate func writeForkSprites(into buffer: UnsafeMutablePointer<Sprite>, from start: Int, capacity: Int) -> Int {
+        var count = writeSnowmen(into: buffer, from: start, capacity: capacity)
+        count = writePlow(into: buffer, from: count, capacity: capacity)
+        return writeSausages(into: buffer, from: count, capacity: capacity)
+    }
+
+    fileprivate func tendFork(dt: Float, cursor: SIMD2<Float>) {
+        tendSnowmen(dt: dt)
+        tendPlow(dt: dt)
+        tendSausages(dt: dt, cursor: cursor)
+    }
+
+    fileprivate var forkBusy: Bool { plow != nil || sausagesLively }
 }

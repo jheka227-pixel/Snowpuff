@@ -135,3 +135,5 @@
 "sp.plow.60" = "Jede Stunde";
 "sp.plow.windows" = "Auch Fenster räumen";
 "sp.plow.now" = "Pflug jetzt losschicken (Strg+Alt+P)";
+"sp.snowmen.mac" = "Schneemänner bauen (⌘-Klick auf Schnee)";
+"sp.plow.now.mac" = "Pflug jetzt losschicken (⌃⌥P)";
