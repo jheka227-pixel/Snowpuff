@@ -44,8 +44,8 @@ jobs:
           path: dist/Snowpuff-Setup.exe
 
   mac:
-    # The newest Xcode: older ones give up type-checking some of the snow's longer expressions.
-    runs-on: macos-latest
+    # GitHub's Apple silicon Macs are often too busy to take the job; the Intel ones build the same universal app.
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
