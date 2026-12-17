@@ -303,6 +303,11 @@ impl PictureSnow {
         }
     }
 
+    /// Where player `id`'s snowman stands in the picture, in the simulation's points (fork addition).
+    pub fn snowman_of(&self, id: &str) -> Option<V2> {
+        self.fight.as_ref()?.snowman_of(id).map(|at| at - self.offset)
+    }
+
     /// The friends this player hit since this was last asked.
     pub fn take_hits(&mut self) -> Vec<String> {
         self.fight.as_mut().map(Fight::take_hits).unwrap_or_default()

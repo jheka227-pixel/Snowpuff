@@ -724,11 +724,10 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                     fight::send_sausage();
                 }
             }
-            for _ in 0..fight::take_sausages() {
+            for from in fight::take_sausages() {
                 let main = screens.iter().position(|screen| screen.monitor.bounds.left == 0 && screen.monitor.bounds.top == 0).unwrap_or(0);
                 if let Some(screen) = screens.get_mut(main) {
-                    screen.simulation.send_sausage();
-                    screen.next_due = 0;
+                    screen.receive_sausage(&from);
                 }
             }
             for point in clicks::take_sausage_hits() {

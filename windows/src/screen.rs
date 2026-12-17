@@ -709,6 +709,13 @@ impl Screen {
         self.physical_rects(self.simulation.sausage_spots())
     }
 
+    /// A prank sausage from player `from` flies in from his snowman in the wallpaper, or from a side.
+    pub fn receive_sausage(&mut self, from: &str) {
+        let origin = self.picture.as_ref().and_then(|picture| picture.snowman_of(from));
+        self.simulation.send_sausage(origin);
+        self.next_due = 0;
+    }
+
     /// A Ctrl+Alt-click at `point` on a sausage: it goes in a puff. Returns whether there was one.
     pub fn click_sausage(&mut self, point: (i32, i32)) -> bool {
         let bounds = self.monitor.bounds;

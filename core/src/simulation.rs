@@ -918,7 +918,7 @@ impl SnowSimulation {
         self.settle(dt);
         self.tend_snowmen(dt);
         self.tend_plow(dt);
-        self.tend_sausages(dt);
+        self.tend_sausages(dt, cursor);
         self.tend_picture(dt);
         self.tend_leaves(dt);
         if self.next_mode.is_some()

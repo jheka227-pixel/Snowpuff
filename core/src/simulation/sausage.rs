@@ -1,13 +1,14 @@
-//! A prank for the snowball fight (fork addition): a friend sends a sausage on a round statuette base, and it flies
-//! onto this screen, lands on the drifts or on a window's top edge, bounces and wobbles there, standing itself back up
-//! like a roly-poly toy. A secret click makes it vanish in a puff.
+//! A prank for the snowball fight (fork addition): a friend sends a sausage on a round statuette base. It flies in from
+//! where the friend's snowman stands, tumbling, and sticks by its base to a random spot on the screen, as if to the glass,
+//! with a boing. There it stays: the cursor knocks it and it swings and jiggles back, but it can't be shaken off. Only a
+//! secret click makes it vanish in a puff.
 //!
-//! The base is a rigid body drawn as a picture (`PictureSprite`); the sausage is a soft chain of points pulled
-//! straight by a spring, drawn with round sprites.
+//! The base is drawn as a picture (`PictureSprite`); the sausage is a soft chain of points pulled straight by a spring,
+//! drawn with round sprites.
 
 use std::f32::consts::PI;
 
-use super::{MAX_MOTES, Mote, PictureSprite, SnowSimulation, Sprite, WindowId};
+use super::{MAX_MOTES, Mote, PictureSprite, SnowSimulation, Sprite};
 use crate::geometry::V2;
 
 /// The base's picture, in `PLOW_PICTURES`.
@@ -21,29 +22,42 @@ const BASE_WIDTH: f32 = 30.0;
 const POINTS: usize = 12;
 const LENGTH: f32 = 50.0;
 const RADIUS: f32 = 6.4;
-/// How many may be about at once.
+/// How many may be stuck about at once.
 const MOST: usize = 6;
 /// Sprites one takes, at most.
 pub(super) const SAUSAGE_SPRITES: usize = 64;
-const GRAVITY: f32 = 1500.0;
+/// Seconds the flight takes.
+const FLIGHT: f32 = 1.1;
+const GRAVITY: f32 = 900.0;
+/// How hard the sausage springs back straight.
+const SPRING: f32 = 2500.0;
 
 const SKIN: [f32; 3] = [0.95, 0.72, 0.6];
 const SKIN_LIGHT: [f32; 3] = [1.0, 0.86, 0.78];
 const SKIN_DARK: [f32; 3] = [0.84, 0.55, 0.45];
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Flight {
+    /// On its way from `from` to `to`, `elapsed` seconds in.
+    Flying { from: V2, to: V2, elapsed: f32 },
+    /// Stuck at its spot, its base turned to `rest`.
+    Stuck { rest: f32 },
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Sausage {
-    /// The middle of the base's bottom, its motion, how far it is turned (radians, counterclockwise) and how fast.
+    flight: Flight,
+    /// The middle of the base's bottom, how far the base is turned (radians, counterclockwise) and how fast.
     position: V2,
-    velocity: V2,
     angle: f32,
     spin: f32,
-    /// The drift it stands on, and where along it, so it rides along with a window that moves.
-    resting: Option<(WindowId, f32)>,
     /// The sausage's points from the base up, and where they were a step ago.
     points: [V2; POINTS],
     previous: [V2; POINTS],
-    age: f32,
+    /// Where the cursor was a step ago, to push with its speed.
+    cursor: Option<V2>,
+    /// How far its points moved over the last frame, at most, in points.
+    motion: f32,
 }
 
 impl Sausage {
@@ -57,7 +71,8 @@ impl Sausage {
     }
 
     fn bounds(&self) -> [f32; 4] {
-        let mut b = [self.position.x - BASE_WIDTH / 2.0, self.position.y - 2.0, self.position.x + BASE_WIDTH / 2.0, self.position.y + BASE_HEIGHT];
+        let half = BASE_WIDTH / 2.0;
+        let mut b = [self.position.x - half, self.position.y - half, self.position.x + half, self.position.y + half];
         for p in &self.points {
             b[0] = b[0].min(p.x - RADIUS);
             b[1] = b[1].min(p.y - RADIUS);
@@ -66,23 +81,39 @@ impl Sausage {
         }
         b
     }
+
+    fn stuck(&self) -> bool {
+        matches!(self.flight, Flight::Stuck { .. })
+    }
 }
 
 impl SnowSimulation {
-    /// A sausage flies in from one side of the screen, sent by a friend.
-    pub fn send_sausage(&mut self) {
+    /// A sausage sent by a friend flies in from `from`, where the friend's snowman stands, or from a side of the screen
+    /// when that is not known, and sticks to a random spot.
+    pub fn send_sausage(&mut self, from: Option<V2>) {
         if self.sausages.len() >= MOST {
             self.sausages.remove(0);
         }
+        let (width, height) = (self.width, self.height);
         let random = &mut self.air.random;
-        let from_left = random.next() < 0.5;
-        let side = if from_left { 1.0 } else { -1.0 };
-        let position = V2::new(if from_left { -30.0 } else { self.width + 30.0 }, self.height * random.range(0.45, 0.75));
-        let velocity = V2::new(side * random.range(380.0, 620.0), random.range(250.0, 520.0));
-        let angle = -side * random.range(0.6, 1.4);
-        let spin = -side * random.range(4.0, 9.0);
-        let mut sausage =
-            Sausage { position, velocity, angle, spin, resting: None, points: [V2::ZERO; POINTS], previous: [V2::ZERO; POINTS], age: 0.0 };
+        let from = from.unwrap_or_else(|| {
+            let left = random.next() < 0.5;
+            V2::new(if left { -40.0 } else { width + 40.0 }, height * random.range(0.2, 0.5))
+        });
+        // Somewhere it can be seen whole, away from the edges.
+        let to = V2::new(random.range(0.12, 0.88) * width, random.range(0.25, 0.8) * height);
+        let angle = random.range(-1.0, 1.0);
+        let spin = if to.x > from.x { -1.0 } else { 1.0 } * random.range(7.0, 12.0);
+        let mut sausage = Sausage {
+            flight: Flight::Flying { from, to, elapsed: 0.0 },
+            position: from,
+            angle,
+            spin,
+            points: [V2::ZERO; POINTS],
+            previous: [V2::ZERO; POINTS],
+            cursor: None,
+            motion: f32::MAX,
+        };
         let (root, up) = (sausage.root(), sausage.up());
         for i in 0..POINTS {
             sausage.points[i] = root + up * (LENGTH * i as f32 / (POINTS - 1) as f32);
@@ -140,27 +171,7 @@ impl SnowSimulation {
         true
     }
 
-    /// What it can stand on under `x`, no higher than `below`: the drift along the bottom and the windows' top edges,
-    /// on the snow lying there. Returns the surface's height and its drift.
-    fn sausage_support(&self, x: f32, below: f32) -> Option<(f32, WindowId, f32)> {
-        let mut best: Option<(f32, WindowId, f32)> = None;
-        for (li, layer) in self.layers.iter().enumerate() {
-            let Some(i) = layer.index(x) else { continue };
-            if li > 0 && !layer.visible[i] {
-                continue;
-            }
-            let surface = layer.surface(i);
-            if surface > below + 0.5 {
-                continue;
-            }
-            if best.is_none_or(|(y, _, _)| surface > y) {
-                best = Some((surface, self.ids[li], x - layer.base().x));
-            }
-        }
-        best
-    }
-
-    pub(super) fn tend_sausages(&mut self, dt: f32) {
+    pub(super) fn tend_sausages(&mut self, dt: f32, cursor: V2) {
         if self.sausages.is_empty() {
             return;
         }
@@ -168,129 +179,56 @@ impl SnowSimulation {
         // Small steps keep the springs steady whatever the frame rate.
         let steps = ((dt / (1.0 / 120.0)).ceil() as usize).clamp(1, 8);
         let h = dt / steps as f32;
-        for _ in 0..steps {
-            for sausage in &mut sausages {
-                self.step_sausage(sausage, h);
+        let mut boings = Vec::new();
+        for sausage in &mut sausages {
+            // A cursor that jumped, or came from off the screen, pushes from where it is, not along the way.
+            let last = sausage.cursor.filter(|&last| (cursor - last).length() < 300.0).unwrap_or(cursor);
+            let speed = (cursor - last) / dt.max(1e-4);
+            let before = sausage.points;
+            for step in 0..steps {
+                // The cursor moves on a little each small step, from where it was to where it is.
+                let t = (step + 1) as f32 / steps as f32;
+                let at = last + (cursor - last) * t;
+                if step_sausage(sausage, h, at, speed) {
+                    boings.push(sausage.position);
+                }
             }
+            sausage.cursor = Some(cursor);
+            sausage.motion = sausage.points.iter().zip(&before).map(|(p, q)| (*p - *q).length()).fold(0.0, f32::max);
         }
-        // One flown far off the screen is gone.
-        sausages.retain(|s| s.position.y > -200.0 && s.position.x > -400.0 && s.position.x < self.width + 400.0);
         self.sausages = sausages;
+        for at in boings {
+            self.boing(at);
+        }
         if self.sausages_lively() {
             self.restyled = true;
         }
     }
 
-    /// Whether any sausage still flies or wobbles: drawn at the full rate until they all stand still.
-    pub(super) fn sausages_lively(&self) -> bool {
-        self.sausages.iter().any(|s| {
-            let wobble = s.points.iter().zip(&s.previous).map(|(p, q)| (*p - *q).length()).fold(0.0, f32::max);
-            s.resting.is_none() || s.velocity.length() > 1.0 || s.spin.abs() > 0.02 || wobble > 0.02
-        })
+    /// A little puff where one sticks.
+    fn boing(&mut self, at: V2) {
+        for _ in 0..12 {
+            if self.air.motes.len() >= MAX_MOTES {
+                break;
+            }
+            let random = &mut self.air.random;
+            let angle = random.range(0.0, 2.0 * PI);
+            let speed = random.range(30.0, 110.0);
+            self.air.motes.push(Mote {
+                position: at,
+                velocity: V2::new(angle.cos() * speed, angle.sin() * speed),
+                size: random.range(0.9, 1.8),
+                alpha: 0.7,
+                age: 0.0,
+                life: random.range(0.3, 0.6),
+                ..Default::default()
+            });
+        }
     }
 
-    fn step_sausage(&self, sausage: &mut Sausage, dt: f32) {
-        sausage.age += dt;
-        // The base: riding its drift, or flying.
-        if let Some((id, along)) = sausage.resting {
-            match self.ids.iter().position(|&known| known == id) {
-                Some(li) => {
-                    let layer = &self.layers[li];
-                    let x = layer.base().x + along;
-                    match layer.index(x) {
-                        Some(i) if li == 0 || layer.visible[i] => {
-                            let moved = V2::new(x, layer.surface(i)) - sausage.position;
-                            // A window yanked hard throws it off.
-                            if moved.length() / dt.max(1e-4) > 1500.0 {
-                                sausage.resting = None;
-                                sausage.velocity = moved / dt.max(1e-4) * 0.5 + V2::new(0.0, 200.0);
-                                sausage.spin += (moved.x * 0.05).clamp(-12.0, 12.0);
-                            } else {
-                                sausage.position = V2::new(x, layer.surface(i));
-                                sausage.velocity = moved / dt.max(1e-4);
-                            }
-                        }
-                        _ => sausage.resting = None,
-                    }
-                }
-                None => sausage.resting = None,
-            }
-        }
-        if sausage.resting.is_none() {
-            let before = sausage.position;
-            sausage.velocity.y -= GRAVITY * dt;
-            sausage.position += sausage.velocity * dt;
-            // Off the sides it bounces back, once it is on the screen.
-            if sausage.age > 0.6 {
-                let half = BASE_WIDTH / 2.0;
-                if sausage.position.x < half && sausage.velocity.x < 0.0 {
-                    sausage.position.x = half;
-                    sausage.velocity.x *= -0.5;
-                    sausage.spin += 3.0;
-                } else if sausage.position.x > self.width - half && sausage.velocity.x > 0.0 {
-                    sausage.position.x = self.width - half;
-                    sausage.velocity.x *= -0.5;
-                    sausage.spin -= 3.0;
-                }
-            }
-            if sausage.velocity.y < 0.0
-                && let Some((surface, id, along)) = self.sausage_support(sausage.position.x, before.y)
-                && sausage.position.y <= surface
-            {
-                sausage.position.y = surface;
-                let impact = -sausage.velocity.y;
-                // Landing tips it over by how crooked it came down; it rights itself from there.
-                sausage.spin += -sausage.angle.sin() * impact * 0.02 + sausage.velocity.x * 0.004;
-                if impact > 260.0 {
-                    sausage.velocity = V2::new(sausage.velocity.x * 0.55, impact * 0.32);
-                } else {
-                    sausage.velocity = V2::ZERO;
-                    sausage.resting = Some((id, along));
-                }
-            }
-        }
-        // It turns, and once standing on something a spring rights it, as a roly-poly toy's weighted bottom does.
-        let standing = sausage.resting.is_some();
-        let righting = if standing { -sausage.angle * 70.0 - sausage.spin * 5.0 } else { -sausage.spin * 0.3 };
-        sausage.spin += righting * dt;
-        sausage.angle += sausage.spin * dt;
-        if sausage.angle > PI {
-            sausage.angle -= 2.0 * PI;
-        } else if sausage.angle < -PI {
-            sausage.angle += 2.0 * PI;
-        }
-
-        // The sausage: a chain of points, each pulled toward where it would be standing straight up off the base, so
-        // it lags and swings when the base moves and jiggles back.
-        let (root, up) = (sausage.root(), sausage.up());
-        let segment = LENGTH / (POINTS - 1) as f32;
-        let gravity = V2::new(0.0, -GRAVITY * 0.35 * dt * dt);
-        for i in 1..POINTS {
-            let p = sausage.points[i];
-            let moved = (p - sausage.previous[i]) * 0.992;
-            sausage.previous[i] = p;
-            sausage.points[i] = p + moved + gravity;
-        }
-        sausage.points[0] = root;
-        for _ in 0..6 {
-            for i in 1..POINTS {
-                let target = root + up * (segment * i as f32);
-                // Stiffer near the base, looser toward the tip, for a floppier end.
-                let stiffness = 0.16 * (1.0 - 0.55 * i as f32 / POINTS as f32);
-                sausage.points[i] += (target - sausage.points[i]) * stiffness;
-                let (a, b) = (sausage.points[i - 1], sausage.points[i]);
-                let delta = b - a;
-                let distance = delta.length().max(1e-4);
-                let fix = delta * ((distance - segment) / distance);
-                if i == 1 {
-                    sausage.points[i] -= fix;
-                } else {
-                    sausage.points[i - 1] += fix * 0.5;
-                    sausage.points[i] -= fix * 0.5;
-                }
-            }
-            sausage.points[0] = root;
-        }
+    /// Whether any sausage still flies or wobbles: drawn at the full rate until they all hang still.
+    pub(super) fn sausages_lively(&self) -> bool {
+        self.sausages.iter().any(|s| !s.stuck() || s.spin.abs() > 0.02 || s.motion > 0.03)
     }
 
     pub(super) fn sausage_sprite_count(&self) -> usize {
@@ -322,6 +260,104 @@ impl SnowSimulation {
     }
 }
 
+/// Moves a sausage on by `dt`, the cursor at `cursor` moving at `speed`; returns whether it stuck just now.
+fn step_sausage(sausage: &mut Sausage, dt: f32, cursor: V2, speed: V2) -> bool {
+    let mut stuck_now = false;
+    match sausage.flight {
+        Flight::Flying { from, to, elapsed } => {
+            let elapsed = elapsed + dt;
+            let t = (elapsed / FLIGHT).min(1.0);
+            // An arc that rises and comes down onto the spot.
+            let lift = 0.5 * GRAVITY * FLIGHT * FLIGHT * t * (1.0 - t);
+            sausage.position = from + (to - from) * t + V2::new(0.0, lift);
+            sausage.angle += sausage.spin * dt;
+            if t >= 1.0 {
+                // It slaps on at a slant and boings toward upright.
+                let rest = (sausage.angle.sin().atan2(sausage.angle.cos()) * 0.35).clamp(-0.45, 0.45);
+                let turn = sausage.spin.signum();
+                sausage.flight = Flight::Stuck { rest };
+                sausage.angle = rest + turn * 0.5;
+                sausage.spin = -turn * 6.0;
+                // The sausage whips on with the slap.
+                for i in 1..POINTS {
+                    let kick = V2::new(turn * 2.2 * i as f32 / POINTS as f32, 0.0);
+                    sausage.previous[i] = sausage.points[i] - kick;
+                }
+                stuck_now = true;
+            } else {
+                sausage.flight = Flight::Flying { from, to, elapsed };
+            }
+        }
+        Flight::Stuck { rest } => {
+            // The base wobbles a little on its sucker and settles.
+            sausage.spin += (-(sausage.angle - rest) * 160.0 - sausage.spin * 7.0) * dt;
+            sausage.angle += sausage.spin * dt;
+        }
+    }
+
+    // The sausage: a chain of points, each pulled toward where it would stand straight off the base, so it lags and
+    // swings as the base moves or the cursor knocks it, and springs back.
+    let (root, up) = (sausage.root(), sausage.up());
+    let segment = LENGTH / (POINTS - 1) as f32;
+    // Flying, it keeps straight; it goes soft once it sticks.
+    if !sausage.stuck() {
+        for i in 0..POINTS {
+            sausage.points[i] = root + up * (segment * i as f32);
+        }
+        sausage.previous = sausage.points;
+        return stuck_now;
+    }
+    for i in 1..POINTS {
+        let p = sausage.points[i];
+        let moved = (p - sausage.previous[i]) * 0.985;
+        // A spring toward standing straight, stiffer near the base and looser toward the tip: it swings a few
+        // times, about five a second, and settles.
+        let target = root + up * (segment * i as f32);
+        let spring = (target - p) * (SPRING * (1.0 - 0.55 * i as f32 / POINTS as f32) * dt * dt);
+        sausage.previous[i] = p;
+        sausage.points[i] = p + moved + spring;
+    }
+    sausage.previous[0] = sausage.points[0];
+    // The cursor pushes the points it runs into, and drags them along with its speed.
+    if sausage.stuck() {
+        for i in 1..POINTS {
+            let away = sausage.points[i] - cursor;
+            let distance = away.length();
+            let reach = RADIUS + 3.0;
+            if distance < reach && distance > 1e-3 {
+                let push = away / distance * (reach - distance);
+                sausage.points[i] += push * 0.8 + speed * dt * 0.5;
+            }
+        }
+    }
+    sausage.points[0] = root;
+    for _ in 0..3 {
+        for i in 1..POINTS {
+            let (a, b) = (sausage.points[i - 1], sausage.points[i]);
+            let delta = b - a;
+            let distance = delta.length().max(1e-4);
+            // Soft, so it only keeps the sausage from stretching when knocked, and never fights the spring.
+            let fix = delta * ((distance - segment) / distance * 0.6);
+            if i == 1 {
+                sausage.points[i] -= fix;
+            } else {
+                sausage.points[i - 1] += fix * 0.5;
+                sausage.points[i] -= fix * 0.5;
+            }
+        }
+        sausage.points[0] = root;
+    }
+    // However hard it is knocked, it stretches a little at most.
+    for i in 1..POINTS {
+        let delta = sausage.points[i] - sausage.points[i - 1];
+        let distance = delta.length();
+        if distance > segment * 1.12 {
+            sausage.points[i] = sausage.points[i - 1] + delta * (segment * 1.12 / distance);
+        }
+    }
+    stuck_now
+}
+
 fn blob(position: V2, size: f32, color: [f32; 3], amount: f32) -> Sprite {
     Sprite { position, size, alpha: 1.0, soft: -0.5, tint: color, tint_amount: amount, ..Sprite::default() }
 }
@@ -329,7 +365,7 @@ fn blob(position: V2, size: f32, color: [f32; 3], amount: f32) -> Sprite {
 /// Its sprites, back to front: a dark outline, the body, then a highlight along its lit side.
 fn draw_sausage(sausage: &Sausage, out: &mut Vec<Sprite>) {
     let points = &sausage.points;
-    // Points along the chain, about a third of its thickness apart.
+    // Points along the chain, about half its thickness apart.
     let mut along = Vec::with_capacity(48);
     for i in 1..POINTS {
         let (a, b) = (points[i - 1], points[i]);
@@ -367,39 +403,59 @@ fn draw_sausage(sausage: &Sausage, out: &mut Vec<Sprite>) {
 mod tests {
     use super::*;
 
-    fn snowy() -> SnowSimulation {
+    const AWAY: V2 = V2::new(-10_000.0, -10_000.0);
+
+    fn settled() -> SnowSimulation {
         let mut sim = SnowSimulation::new(800.0, 600.0, 0.0);
-        let ground = &mut sim.layers[0];
-        for i in 0..ground.count() {
-            ground.set(i, 6.0);
+        sim.send_sausage(Some(V2::new(100.0, 80.0)));
+        for _ in 0..60 * 9 {
+            sim.tend_sausages(1.0 / 60.0, AWAY);
         }
-        ground.refresh_top();
         sim
     }
 
     #[test]
-    fn it_flies_in_lands_and_stands_up() {
-        let mut sim = snowy();
-        sim.send_sausage();
-        for _ in 0..60 * 8 {
-            sim.tend_sausages(1.0 / 60.0);
+    fn it_flies_in_and_sticks_to_the_screen() {
+        let mut sim = SnowSimulation::new(800.0, 600.0, 0.0);
+        sim.send_sausage(Some(V2::new(100.0, 80.0)));
+        let Flight::Flying { to, .. } = sim.sausages[0].flight else { panic!("flying") };
+        for _ in 0..60 * 9 {
+            sim.tend_sausages(1.0 / 60.0, AWAY);
         }
-        assert_eq!(sim.sausage_count(), 1);
         let sausage = &sim.sausages[0];
-        assert!(sausage.resting.is_some(), "it came to rest");
-        assert!(sausage.angle.abs() < 0.1, "it stands upright: {}", sausage.angle);
-        assert!((0.0..800.0).contains(&sausage.position.x));
-        // The tip stands well above the base.
-        assert!(sausage.points[POINTS - 1].y > sausage.position.y + BASE_HEIGHT + LENGTH * 0.7);
+        assert!(sausage.stuck());
+        assert!((sausage.position - to).length() < 0.01, "it stays where it stuck");
+        assert!(!sim.sausages_lively(), "and comes to hang still");
+        // The tip stands off the base, not flopped down.
+        let tip = sausage.points[POINTS - 1] - sausage.root();
+        assert!(tip.length() > LENGTH * 0.8);
+    }
+
+    #[test]
+    fn the_cursor_makes_it_swing_but_not_fall() {
+        let mut sim = settled();
+        let (position, root) = (sim.sausages[0].position, sim.sausages[0].root());
+        let still = sim.sausages[0].points[POINTS - 1];
+        let middle = sim.sausages[0].points[POINTS / 2];
+        // Swipe across its middle.
+        for k in 0..12 {
+            let at = middle + V2::new(-40.0 + k as f32 * 7.0, 0.0);
+            sim.tend_sausages(1.0 / 60.0, at);
+        }
+        assert!(sim.sausages_lively(), "it swings");
+        let swung = (sim.sausages[0].points[POINTS - 1] - still).length();
+        assert!(swung > 3.0, "{swung}");
+        let _ = root;
+        for _ in 0..60 * 9 {
+            sim.tend_sausages(1.0 / 60.0, AWAY);
+        }
+        assert_eq!(sim.sausages[0].position, position, "still stuck");
+        assert!(!sim.sausages_lively());
     }
 
     #[test]
     fn a_secret_click_removes_it() {
-        let mut sim = snowy();
-        sim.send_sausage();
-        for _ in 0..60 * 6 {
-            sim.tend_sausages(1.0 / 60.0);
-        }
+        let mut sim = settled();
         let spots = sim.sausage_spots();
         assert_eq!(spots.len(), 1);
         assert!(!sim.remove_sausage_at(V2::new(-500.0, -500.0)));
@@ -409,59 +465,62 @@ mod tests {
     }
 
     #[test]
-    fn it_lands_on_a_window_and_rides_along() {
-        use crate::geometry::Rect;
-        use std::collections::HashSet;
-        let mut sim = snowy();
-        let window = |x: f32| super::super::WindowSurface {
-            id: 7,
-            frame: Rect { x, y: 0.0, width: 800.0, height: 300.0 },
-            blockers: Vec::new(),
-            cover: Vec::new(),
-            corner_radius: 0.0,
-            corner_exponent: 2.0,
-        };
-        sim.update_windows(&[window(0.0)], 0.1, &HashSet::new(), &HashSet::new(), false);
-        sim.send_sausage();
-        for _ in 0..60 * 8 {
-            sim.tend_sausages(1.0 / 60.0);
-        }
-        let sausage = &sim.sausages[0];
-        assert_eq!(sausage.resting.map(|(id, _)| id), Some(7), "on the window");
-        assert!(sausage.position.y >= 299.0);
-        let x = sausage.position.x;
-        for k in 1..=30 {
-            sim.update_windows(&[window(k as f32)], 1.0 / 60.0, &HashSet::new(), &HashSet::new(), true);
-            sim.tend_sausages(1.0 / 60.0);
-        }
-        assert!((sim.sausages[0].position.x - (x + 30.0)).abs() < 3.0, "it rode along");
+    fn from_nowhere_it_comes_from_a_side() {
+        let mut sim = SnowSimulation::new(800.0, 600.0, 0.0);
+        sim.send_sausage(None);
+        let x = sim.sausages[0].position.x;
+        assert!(!(0.0..=800.0).contains(&x));
     }
 
     #[test]
     fn its_sprites_fit() {
-        let mut sim = snowy();
-        sim.send_sausage();
+        let mut sim = settled();
+        sim.send_sausage(None);
         for _ in 0..30 {
-            sim.tend_sausages(1.0 / 60.0);
+            sim.tend_sausages(1.0 / 60.0, AWAY);
         }
         let mut buffer = vec![Sprite::default(); sim.sprite_count()];
         assert!(sim.write_sprites(&mut buffer) <= buffer.len());
         let mut own = vec![Sprite::default(); SAUSAGE_SPRITES * 2];
         let drawn = sim.write_sausages(&mut own);
-        assert!(drawn > 20 && drawn <= SAUSAGE_SPRITES, "{drawn}");
-        assert_eq!(sim.sausage_pictures().count(), 1);
+        assert!(drawn > 40 && drawn <= SAUSAGE_SPRITES * 2, "{drawn}");
+        assert_eq!(sim.sausage_pictures().count(), 2);
     }
 
-    /// Frames of a sausage flying in and settling, for looking at: cargo test dump_sausage -- --ignored
+    #[test]
+    fn the_plow_and_a_sausage_both_show() {
+        let mut sim = settled();
+        for i in 0..sim.layers[0].count() {
+            sim.layers[0].set(i, 6.0);
+        }
+        sim.layers[0].refresh_top();
+        assert!(sim.send_plow(false, 1.0));
+        for _ in 0..90 {
+            sim.tend_plow(1.0 / 60.0);
+        }
+        let pictures = sim.plow_pictures();
+        assert!(pictures.iter().any(|p| p.picture == BASE_PICTURE));
+        assert!(pictures.iter().any(|p| p.picture < BASE_PICTURE));
+    }
+
+    /// Frames of a sausage flying in, sticking, and swiped by the cursor: cargo test dump_sausage -- --ignored
     #[test]
     #[ignore]
     fn dump_sausage() {
-        let mut sim = snowy();
-        sim.send_sausage();
+        let mut sim = SnowSimulation::new(800.0, 600.0, 0.0);
+        sim.send_sausage(Some(V2::new(80.0, 60.0)));
         let mut frames = Vec::new();
-        for frame in 0..60 * 4 {
-            sim.tend_sausages(1.0 / 60.0);
-            if frame % 6 == 0 {
+        for frame in 0..60 * 6 {
+            // At three seconds the cursor sweeps across it.
+            let cursor = if (180..202).contains(&frame) {
+                let s = &sim.sausages[0];
+                let middle = s.points[POINTS * 2 / 3];
+                middle + V2::new(-60.0 + (frame - 180) as f32 * 6.0, 0.0)
+            } else {
+                AWAY
+            };
+            sim.tend_sausages(1.0 / 60.0, cursor);
+            if frame % 4 == 0 {
                 let s = &sim.sausages[0];
                 let mut out = Vec::new();
                 draw_sausage(s, &mut out);
@@ -474,32 +533,18 @@ mod tests {
                         )
                     })
                     .collect();
-                frames.push(format!("{{\"base\":[{},{},{}],\"sprites\":[{}]}}", s.position.x, s.position.y - BASE_BELOW, s.angle, sprites.join(",")));
+                let down = s.up() * -BASE_BELOW;
+                frames.push(format!(
+                    "{{\"base\":[{},{},{}],\"cursor\":[{},{}],\"sprites\":[{}]}}",
+                    s.position.x + down.x,
+                    s.position.y + down.y,
+                    s.angle,
+                    cursor.x,
+                    cursor.y,
+                    sprites.join(",")
+                ));
             }
         }
         std::fs::write("/tmp/sausage.json", format!("[{}]", frames.join(","))).unwrap();
-    }
-}
-
-#[cfg(test)]
-mod together {
-    use super::*;
-
-    #[test]
-    fn the_plow_and_a_sausage_both_show() {
-        let mut sim = SnowSimulation::new(800.0, 600.0, 0.0);
-        for i in 0..sim.layers[0].count() {
-            sim.layers[0].set(i, 6.0);
-        }
-        sim.layers[0].refresh_top();
-        sim.send_sausage();
-        assert!(sim.send_plow(false, 1.0));
-        for _ in 0..90 {
-            sim.tend_plow(1.0 / 60.0);
-            sim.tend_sausages(1.0 / 60.0);
-        }
-        let pictures = sim.plow_pictures();
-        assert!(pictures.iter().any(|p| p.picture == BASE_PICTURE));
-        assert!(pictures.iter().any(|p| p.picture < BASE_PICTURE));
     }
 }

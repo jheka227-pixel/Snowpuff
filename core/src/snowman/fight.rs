@@ -178,6 +178,11 @@ impl Fight {
         figure.hearts = hearts;
     }
 
+    /// Where player `id`'s snowman stands, his middle, in the screen's points from its bottom left (fork addition).
+    pub fn snowman_of(&self, id: &str) -> Option<V2> {
+        self.figures.get(id).map(|figure| figure.bot.foot + V2::new(0.0, 30.0))
+    }
+
     /// Someone in the room hit someone, `me` being this player. Hit by a friend, the friend's snowman throws at the
     /// screen; one friend hitting another, the one throws at the other across the picture. With no snowman of his to
     /// throw, the snowball comes at the screen all the same.

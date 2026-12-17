@@ -23,17 +23,17 @@ static SHOWN: Mutex<(Option<String>, bool, bool)> = Mutex::new((None, false, fal
 /// A throw at this, instead of at a player, is a prank sausage for everyone else (fork addition): it goes as an
 /// ordinary throw, so the room passes it on and other versions of the app take it for a miss.
 const SAUSAGE: &str = "\u{1F32D}sausage";
-/// Sausages sent by others since the snow's loop last asked.
-static SAUSAGES: Mutex<u32> = Mutex::new(0);
+/// Who sent the sausages that came since the snow's loop last asked.
+static SAUSAGES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Sends a prank sausage to everyone else in the room.
 pub fn send_sausage() {
     play::throw(SAUSAGE);
 }
 
-/// How many sausages others sent since this was last asked.
-pub fn take_sausages() -> u32 {
-    SAUSAGES.lock().map(|mut count| std::mem::take(&mut *count)).unwrap_or(0)
+/// Who sent the sausages that came since this was last asked.
+pub fn take_sausages() -> Vec<String> {
+    SAUSAGES.lock().map(|mut senders| std::mem::take(&mut *senders)).unwrap_or_default()
 }
 /// A word on what was just done, shown in place of the room's state for a moment, and since when.
 static NOTICE: Mutex<Option<(String, std::time::Instant)>> = Mutex::new(None);
@@ -101,9 +101,9 @@ pub fn listen(room: &mut Room, now: f64) -> Vec<(String, String)> {
             Event::Joined { me } => Heard::Joined { me },
             Event::Player { id, name } => Heard::Player { id, name },
             Event::Left { id } => Heard::Left { id },
-            Event::Throw { at, .. } if at == SAUSAGE => {
-                if let Ok(mut count) = SAUSAGES.lock() {
-                    *count += 1;
+            Event::Throw { from, at } if at == SAUSAGE => {
+                if let Ok(mut senders) = SAUSAGES.lock() {
+                    senders.push(from);
                 }
                 continue;
             }
