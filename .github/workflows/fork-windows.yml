@@ -53,6 +53,12 @@ jobs:
         run: |
           version=1.4.$((100 + ${{ github.run_number }}))
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" Resources/Info.plist
+      - name: Newest Xcode on the runner
+        run: |
+          ls -d /Applications/Xcode*.app
+          newest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
       - name: Rust for both Mac architectures
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: Build
