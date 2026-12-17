@@ -663,7 +663,8 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
             }
             pass_snow(&mut screens, &tracker, now);
             let seconds = clock.seconds(now - started);
-            let fighting = settings.fights() && crate::extra::get().wallpaper_snowman;
+            // The wallpaper's snowmen stand while one wants them, and always while playing in a room.
+            let fighting = settings.fights() && (crate::extra::get().wallpaper_snowman || room.me().is_some());
             // The room: going on opening it once the site has answered, what the network said, the throws others made.
             if let Some(waiting) = &opening
                 && fight::go_on(waiting, &mut room)

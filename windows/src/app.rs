@@ -509,7 +509,7 @@ fn entries(settings: &Settings, login: bool, sliders: bool) -> Vec<Entry> {
     };
     entries.extend(accumulate(settings, !heaps.is_empty(), sliders));
     entries.push(Entry::Submenu { label: tr("mode").to_string(), entries: modes, shimmer: false });
-    if settings.fights() && crate::extra::get().wallpaper_snowman {
+    if settings.fights() {
         let (status, hosting, inside) = crate::fight::shown();
         let mut fighting = Vec::new();
         // Out of a room, how to throw.

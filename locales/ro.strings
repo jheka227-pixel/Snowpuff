@@ -135,7 +135,7 @@
 "sp.snowman.small" = "Mic și drăguț";
 "sp.snowman.medium" = "Mijlociu";
 "sp.snowman.large" = "Mare";
-"sp.wallsnowman" = "Omul de zăpadă de pe fundal";
+"sp.wallsnowman" = "Om de zăpadă pe fundal (când nu joci)";
 "sp.plow" = "Plugul de zăpadă";
 "sp.plow.off" = "Oprit";
 "sp.plow.10" = "La fiecare 10 minute";
