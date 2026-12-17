@@ -692,6 +692,43 @@ impl Screen {
         self.local(point.x as f32, point.y as f32)
     }
 
+    /// Where a Ctrl-click builds or grows a snowman on this display, in physical pixels on the shared desktop: the
+    /// drifts with snow enough and the snowmen standing (fork addition).
+    pub fn snowman_zones(&self) -> Vec<RECT> {
+        if self.hidden() {
+            return Vec::new();
+        }
+        let rect = &self.monitor.rect;
+        let (width, height) = physical_size(&self.monitor);
+        let sx = width as f32 / self.size.0.max(1) as f32;
+        let sy = height as f32 / self.size.1.max(1) as f32;
+        self.simulation
+            .snowman_spots()
+            .into_iter()
+            .map(|[left, bottom, right, top]| RECT {
+                left: rect.left + (left * sx).floor() as i32,
+                top: rect.bottom - (top * sy).ceil() as i32,
+                right: rect.left + (right * sx).ceil() as i32,
+                bottom: rect.bottom - (bottom * sy).floor() as i32,
+            })
+            .collect()
+    }
+
+    /// A Ctrl-click at `point`, in physical pixels on the shared desktop, on the snow: builds or grows a snowman there
+    /// if it is on this display. Returns whether it did.
+    pub fn click_snowman(&mut self, point: (i32, i32)) -> bool {
+        let bounds = self.monitor.bounds;
+        if point.0 < bounds.left || point.0 >= bounds.right || point.1 < bounds.top || point.1 >= bounds.bottom {
+            return false;
+        }
+        let at = self.local(point.0 as f32, point.1 as f32);
+        let built = self.simulation.build_snowman(at);
+        if built {
+            self.next_due = 0;
+        }
+        built
+    }
+
     /// A point in physical screen pixels in overlay coordinates: DIPs up from the bottom left of this display's work area.
     pub fn local(&self, x: f32, y: f32) -> V2 {
         let rect = &self.monitor.rect;

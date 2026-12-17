@@ -6,7 +6,7 @@ use std::sync::OnceLock;
 
 use crate::simulation::Mode;
 
-pub(crate) const LOCALES: [(&str, &str); 9] = [
+pub(crate) const LOCALES: [(&str, &str); 10] = [
     ("en", include_str!("../../locales/en.strings")),
     ("de", include_str!("../../locales/de.strings")),
     ("es", include_str!("../../locales/es.strings")),
@@ -16,6 +16,7 @@ pub(crate) const LOCALES: [(&str, &str); 9] = [
     ("ru", include_str!("../../locales/ru.strings")),
     ("uk", include_str!("../../locales/uk.strings")),
     ("zh-Hans", include_str!("../../locales/zh-Hans.strings")),
+    ("ro", include_str!("../../locales/ro.strings")),
 ];
 
 static ENGLISH: OnceLock<HashMap<String, String>> = OnceLock::new();

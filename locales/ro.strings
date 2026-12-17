@@ -1,0 +1,137 @@
+/* Snowpuff's words, one file per language. The Mac app ships each as <language>.lproj/Localizable.strings;
+   the Windows and Linux apps build them in through snowpuff-core. Every file has every key of en.strings. */
+
+"intensity" = "Intensitate";
+"opacity" = "Opacitate";
+"off" = "Oprit";
+"mode" = "Mod";
+"mixed" = "Amestecat";
+"snow" = "Zăpadă";
+"autumn" = "Frunze de toamnă";
+"rain" = "Ploaie";
+"blossom" = "Flori de cireș";
+"halloween" = "Halloween";
+"newyear" = "Anul Nou";
+"settings" = "Setări";
+"behavior" = "Comportament";
+"display" = "Afișare";
+"general" = "General";
+"accumulate" = "Se adună pe";
+/* What Accumulate lets snow settle on, and what it sums up as when every one is on. */
+"surface.ground" = "Jos pe ecran";
+"surface.dock" = "Dock";
+"surface.widgets" = "Widgeturi";
+"surface.windows" = "Ferestre";
+"surface.wallpaper" = "Imagine de fundal";
+"surface.panel" = "Panou";
+"all" = "Peste tot";
+"melt.snow" = "Zăpada se topește";
+"melt.autumn" = "Frunzele se veștejesc";
+"melt.blossom" = "Petalele se ofilesc";
+"deep" = "Interacțiune în adâncime";
+"behind" = "În spatele ferestrelor";
+"full_screen" = "Arată peste ecran complet";
+"taskbar" = "În spatele barei de activități";
+"screenshots" = "Arată în capturi de ecran";
+"performance" = "Performanță maximă";
+"login" = "Pornește la conectare";
+"updates" = "Caută actualizări…";
+"support" = "Susține Snowpuff";
+"quit" = "Ieșire";
+
+/* Clear Snow, for what lies about: rain never does. */
+"clear.snow" = "Curăță zăpada";
+"clear.autumn" = "Curăță frunzele";
+"clear.blossom" = "Curăță petalele";
+"clear.snow.autumn" = "Curăță zăpada și frunzele";
+"clear.snow.blossom" = "Curăță zăpada și petalele";
+"clear.autumn.blossom" = "Curăță frunzele și petalele";
+
+/* The welcome card; its title stays in English everywhere, and its button is shown in capitals. */
+"welcome.mac" = "Snowpuff locuiește în bara de meniu. Apasă pe fulg ca să schimbi ninsoarea, să lași troienele să se topească sau să ții zăpada în spatele ferestrelor. Dă-o la o parte cu cursorul.";
+"welcome.windows" = "Snowpuff locuiește în zona de notificări. Apasă pe pictograma lui ca să schimbi ninsoarea, să lași troienele să se topească sau să ții zăpada departe de ferestre. Dă-o la o parte cu cursorul. Ctrl+click pe zăpadă face un om de zăpadă!";
+"welcome.start" = "Hai să înceapă";
+
+/* Windows' own update check. */
+"update.ask" = "E disponibil Snowpuff {version}. Tu ai {current}.\n\nÎl descarci acum?";
+"update.available" = "E disponibil Snowpuff {version}";
+"update.click" = "Apasă ca să-l descarci.";
+"update.latest" = "Ai cea mai nouă versiune.\n\nSnowpuff {current} e ultima versiune.";
+"update.failed" = "Nu am putut căuta actualizări.";
+"shortcut" = "Zăpadă pe desktop";
+
+/* Windows' installer card; its title and buttons are shown in capitals. */
+"setup.fresh" = "Versiunea {version}. Se instalează doar pentru tine, fără drepturi de administrator.";
+"setup.install" = "Instalează";
+"setup.newer" = "Actualizează Snowpuff {old} la {version}. Setările tale rămân cum sunt.";
+"setup.update" = "Actualizează";
+"setup.same" = "Snowpuff {old} e deja aici. Instalarea din nou a versiunii {version} îl repară.";
+"setup.reinstall" = "Reinstalează";
+"setup.older" = "Înlocuiește Snowpuff {old} cu versiunea mai veche {version}.";
+"setup.downgrade" = "Revino la versiunea veche";
+"setup.installing" = "Se instalează…";
+"setup.settle" = "Lasă fulgii să se așeze.";
+"setup.done" = "Snowpuff e instalat. Îl găsești în meniul Start.";
+"setup.open" = "Deschide Snowpuff";
+"setup.failed" = "Nu s-a putut instala: {error}.";
+"setup.retry" = "Încearcă din nou";
+"fight" = "Bătaie cu bulgări";
+"fight.invite" = "Invită prieteni";
+"fight.copy" = "Copiază linkul de invitație";
+"fight.join" = "Intră din clipboard";
+"fight.copied" = "Link copiat";
+"fight.nolink" = "Nu e niciun link de invitație în clipboard";
+"fight.leave" = "Ieși din cameră";
+"fight.opening" = "Se deschide o cameră…";
+"fight.joining" = "Se intră…";
+"fight.waiting" = "Link copiat — așteptăm prietenii";
+"fight.with" = "Cu %@";
+"fight.full" = "Camera e plină";
+"fight.closed" = "Camera a fost închisă";
+"fight.failed" = "Nu s-a putut conecta";
+"fight.unavailable" = "Jocul online nu e disponibil deocamdată";
+"surface.selection" = "Selecție";
+"fight.you" = "Tu";
+"fight.won" = "%@ câștigă!";
+"fight.youwon" = "Ai câștigat!";
+"fight.out" = "Ai ieșit din joc";
+"fight.wins" = "Victorii";
+"fight.hint" = "⌘-click pe fundal ca să arunci un bulgăre";
+"fight.hint.ctrl" = "Ctrl-click pe fundal ca să arunci un bulgăre";
+"fight.hint.snowman" = "Apasă pe un om de zăpadă ca să arunci în el cu un bulgăre";
+
+/* Snowpuff's own: the Windows menu and notes. */
+"sp.hail" = "Grindină";
+"sp.weather" = "Vremea de afară";
+"sp.magic" = "Magie";
+"sp.icicles" = "Țurțuri";
+"sp.glow" = "Lumină caldă a ferestrei";
+"sp.frost" = "Flori de gheață pe geam";
+"sp.garland" = "Ghirlandă pe ferestre";
+"sp.stars" = "Stele noaptea";
+"sp.fog" = "Ceață";
+"sp.swirl" = "Vârtej după cursor";
+"sp.creatures" = "Pisică și botgros";
+"sp.puff" = "Suflă în zăpadă";
+"sp.words" = "Scrie „snow” pentru viscol";
+"sp.hotkeys" = "Scurtături Ctrl+Alt";
+"sp.calls" = "Ascunde în timpul apelurilor";
+"sp.sound" = "Sunet";
+"sp.sound.off" = "Oprit";
+"sp.sound.wind" = "Vânt";
+"sp.sound.fire" = "Șemineu";
+"sp.sound.both" = "Vânt și șemineu";
+"sp.volume" = "Volum";
+"sp.effects" = "Efecte sonore";
+"sp.autoupdate" = "Instalează automat actualizările";
+"sp.help" = "Cum se folosește…";
+"sp.report" = "Raportează o problemă…";
+"sp.mic" = "Snowpuff nu a putut deschide microfonul ca să te audă suflând. Permite-l în Setări › Confidențialitate și securitate › Microfon.";
+"sp.updated" = "Snowpuff {version}: tot ce are Snowhush 0.14";
+"sp.updated.text" = "Zăpadă în imaginea de fundal, bătăi cu bulgări cu prietenii, modul Amestecat și multe altele. Cele proprii lui Snowpuff sunt în Setări › Magie și Sunet.";
+"sp.help.text" = "Ctrl+click pe zăpada de pe o fereastră: rostogolești un bulgăre. Mai apasă pe el: încă o bilă, apoi capul, apoi căciula, fularul și mâinile. Apoi fiecare click îi schimbă culorile.\nȚine Alt și mișcă cursorul lângă o margine: desenezi pe florile de gheață sau pe geamul aburit.\nApasă pe un țurțure: cade cu clinchet. Mișcă repede mouse-ul: un vârtej de zăpadă îl urmează.\nBătaie cu bulgări în meniu: invită un prieten cu un link sau intră la el.\nScutură o fereastră și țurțurii se rup.\n\nCtrl+Alt+S — zăpadă pornită / oprită · Ctrl+Alt+M — modul următor · Ctrl+Alt+C — curăță zăpada\nCtrl+Alt+F — flori de gheață · Ctrl+Alt+G — ghirlandă · Ctrl+Alt+H — acest ajutor";
+"sp.snowmen" = "Oameni de zăpadă (Ctrl+click pe zăpadă)";
+"sp.snowman.size" = "Mărimea omului de zăpadă";
+"sp.snowman.small" = "Mic și drăguț";
+"sp.snowman.medium" = "Mijlociu";
+"sp.snowman.large" = "Mare";

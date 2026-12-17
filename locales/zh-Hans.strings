@@ -121,4 +121,9 @@
 "sp.mic" = "Snowpuff 无法打开麦克风来听你吹气。请在 设置 › 隐私和安全性 › 麦克风 中允许。";
 "sp.updated" = "Snowpuff {version}：包含 Snowhush 0.14 的全部内容";
 "sp.updated.text" = "雪落进壁纸、和朋友打雪仗、混合模式等。Snowpuff 自己的功能在 设置 › 魔法 和 声音 中。";
-"sp.help.text" = "按住 Alt 在屏幕边缘移动光标：在霜花或起雾的玻璃上作画。\n点击冰柱：它叮当落下。快速甩动鼠标：一阵雪的旋风跟着它。\n菜单里的打雪仗：用链接邀请朋友，或加入他的房间。\n摇晃窗口，冰柱就会折断。\n\nCtrl+Alt+S — 开 / 关雪 · Ctrl+Alt+M — 下一个模式 · Ctrl+Alt+C — 扫掉积雪\nCtrl+Alt+F — 霜花 · Ctrl+Alt+G — 彩灯 · Ctrl+Alt+H — 本帮助";
+"sp.help.text" = "Ctrl+点击窗口上的积雪滚一个雪球，再点击依次加身体、头，然后戴上帽子、围巾和手臂。\n按住 Alt 在屏幕边缘移动光标：在霜花或起雾的玻璃上作画。\n点击冰柱：它叮当落下。快速甩动鼠标：一阵雪的旋风跟着它。\n菜单里的打雪仗：用链接邀请朋友，或加入他的房间。\n摇晃窗口，冰柱就会折断。\n\nCtrl+Alt+S — 开 / 关雪 · Ctrl+Alt+M — 下一个模式 · Ctrl+Alt+C — 扫掉积雪\nCtrl+Alt+F — 霜花 · Ctrl+Alt+G — 彩灯 · Ctrl+Alt+H — 本帮助";
+"sp.snowmen" = "堆雪人（Ctrl+点击积雪）";
+"sp.snowman.size" = "雪人大小";
+"sp.snowman.small" = "小巧可爱";
+"sp.snowman.medium" = "中";
+"sp.snowman.large" = "大";

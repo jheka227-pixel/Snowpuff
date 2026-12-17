@@ -42,9 +42,18 @@ pub struct Extra {
     pub hail: bool,
     /// The version whose news was last shown, as 10400 for 1.4.0.
     pub seen_version: u32,
+    /// Ctrl+click on the snow builds snowmen (fork addition).
+    pub snowmen: bool,
+    /// Their size: 0 small, 1 medium, 2 large.
+    pub snowman_size: u32,
 }
 
-const NAMES: [&str; 19] = [
+/// What `snowman_size` scales a snowman by.
+pub fn snowman_scale(size: u32) -> f32 {
+    [0.72, 1.0, 1.4][size.min(2) as usize]
+}
+
+const NAMES: [&str; 21] = [
     "icicles",
     "warmGlow",
     "puff",
@@ -64,6 +73,8 @@ const NAMES: [&str; 19] = [
     "liveWeather",
     "hail",
     "seenVersion",
+    "buildSnowmen",
+    "snowmanSize",
 ];
 
 impl Extra {
@@ -91,10 +102,12 @@ impl Extra {
             live_weather: off("liveWeather"),
             hail: off("hail"),
             seen_version: read("seenVersion").unwrap_or(0),
+            snowmen: on("buildSnowmen"),
+            snowman_size: read("snowmanSize").unwrap_or(1).min(2),
         }
     }
 
-    fn values(&self) -> [u32; 19] {
+    fn values(&self) -> [u32; 21] {
         [
             self.icicles as u32,
             self.warm_glow as u32,
@@ -115,6 +128,8 @@ impl Extra {
             self.live_weather as u32,
             self.hail as u32,
             self.seen_version,
+            self.snowmen as u32,
+            self.snowman_size,
         ]
     }
 

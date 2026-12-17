@@ -16,7 +16,12 @@ use windows::core::{PCWSTR, w};
 
 use snowpuff_core::version::{asset_digest, field, newer, sha256};
 
-pub const REPOSITORY: &str = "ehroz1/Snowpuff";
+/// Where updates come from: a fork built by its own workflow names itself, so its builds update from its releases and
+/// not from upstream's, which would undo its changes.
+pub const REPOSITORY: &str = match option_env!("SNOWPUFF_REPOSITORY") {
+    Some(repository) => repository,
+    None => "ehroz1/Snowpuff",
+};
 const INSTALLER: &str = "Snowpuff-Setup.exe";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 

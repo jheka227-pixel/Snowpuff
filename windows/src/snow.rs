@@ -412,6 +412,8 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                         calm,
                     );
                     screen.puff.warm_glow = extra.warm_glow;
+                    screen.simulation.set_snowmen(extra.snowmen);
+                    screen.simulation.set_snowman_size(crate::extra::snowman_scale(extra.snowman_size));
                     screen.puff.configured = true;
                     screen.wake(wake);
                 }
@@ -690,7 +692,19 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                     prefs::keep_fight_throws(settings.fight_throws);
                 }
             }
-            clicks::follow(screens.iter().filter(|screen| screen.fighting()).map(|screen| screen.monitor.bounds).collect(), links.wake as isize);
+            // Fork addition: Ctrl-clicks on the snow build snowmen.
+            let building = crate::extra::get().snowmen;
+            for point in clicks::take_built() {
+                if building {
+                    let _ = screens.iter_mut().any(|screen| screen.click_snowman(point));
+                }
+            }
+            let snow_zones = building.then(|| screens.iter().flat_map(|screen| screen.snowman_zones()).collect::<Vec<_>>());
+            clicks::follow(
+                screens.iter().filter(|screen| screen.fighting()).map(|screen| screen.monitor.bounds).collect(),
+                snow_zones,
+                links.wake as isize,
+            );
             // The first display the welcome window's snow reaches starts the snowfall on all of them.
             if released {
                 settings.welcomed = true;

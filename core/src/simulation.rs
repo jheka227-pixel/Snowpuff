@@ -14,6 +14,7 @@ mod neighbours;
 mod picture;
 mod pumpkins;
 mod rain;
+mod snowmen;
 mod tree;
 
 pub use fight::Arrival;
@@ -539,6 +540,8 @@ pub struct SnowSimulation {
     picture_cleared: bool,
     /// Snowballs thrown into the wallpaper's picture, and whether a snowman in it keeps the snow going.
     fight: fight::Fight,
+    /// Snowmen built by hand in the drifts (fork addition).
+    snowmen: snowmen::Snowmen,
 }
 
 /// Where the New Year's tree stands, its trunk this far from the left edge of the screen.
@@ -594,6 +597,7 @@ impl SnowSimulation {
             picture_depth: true,
             picture_cleared: false,
             fight: fight::Fight::default(),
+            snowmen: snowmen::Snowmen::default(),
             air: Air {
                 flakes: Vec::new(),
                 grains: Vec::new(),
@@ -784,12 +788,13 @@ impl SnowSimulation {
             + self.haunting.sprite_count()
             + self.rain.sprite_count()
             + self.fight.sprite_count()
+            + self.snowman_sprite_count()
             + self.layers.iter().map(|layer| layer.spray.len() + layer.film.len()).sum::<usize>()
     }
 
     /// Anything drawn that moves: a leaf lying still is redrawn only as it settles, sinks or fades.
     fn moving(&self) -> bool {
-        self.sprite_count() > self.lying.len()
+        self.sprite_count() - self.snowman_sprite_count() > self.lying.len()
     }
 
     /// Floats the renderer needs per frame: each layer's surface, bed and what it is made of.
@@ -888,6 +893,7 @@ impl SnowSimulation {
         self.haunt(dt);
         self.fly_picture_balls(dt);
         self.settle(dt);
+        self.tend_snowmen(dt);
         self.tend_picture(dt);
         self.tend_leaves(dt);
         if self.next_mode.is_some()
@@ -1091,6 +1097,7 @@ impl SnowSimulation {
             count += 1;
         }
         count += self.write_fight(&mut buffer[count..]);
+        count += self.write_snowmen(&mut buffer[count..]);
         count + self.write_haunting(&mut buffer[count..])
     }
 
@@ -1721,6 +1728,7 @@ impl SnowSimulation {
     pub fn blow_away(&mut self, direction: f32, calm: bool) {
         let direction = if direction < 0.0 { -1.0 } else { 1.0 };
         self.air.gust = Some(Gust { start: self.air.clock, direction, calm });
+        self.crumble_snowmen(if calm { 0.0 } else { direction });
         if let Some(tree) = &mut self.tree {
             let mut shed = Vec::new();
             tree.clear_snow(&mut shed);

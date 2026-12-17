@@ -129,4 +129,9 @@
 "sp.mic" = "Snowpuff couldn't open the microphone to hear you blow. Allow it in Settings › Privacy & security › Microphone.";
 "sp.updated" = "Snowpuff {version}: everything from Snowhush 0.14";
 "sp.updated.text" = "Snow in your wallpaper, snowball fights with friends, Mixed mode and more. Snowpuff's own are in Settings › Magic and Sound.";
-"sp.help.text" = "Hold Alt and move the cursor near an edge: draw on the frost or misted glass.\nClick an icicle: it falls with a ring. Flick the mouse fast: a swirl of snow follows it.\nSnowball Fight in the menu: invite a friend with a link, or join theirs.\nShake a window and its icicles break.\n\nCtrl+Alt+S — snow on / off · Ctrl+Alt+M — the next mode · Ctrl+Alt+C — clear the snow\nCtrl+Alt+F — frost · Ctrl+Alt+G — garland · Ctrl+Alt+H — this help";
+"sp.help.text" = "Ctrl+click the snow on a window: roll a snowball. Click it again: another ball, then the head, then a hat, scarf and arms. After that each click changes his colours.\nHold Alt and move the cursor near an edge: draw on the frost or misted glass.\nClick an icicle: it falls with a ring. Flick the mouse fast: a swirl of snow follows it.\nSnowball Fight in the menu: invite a friend with a link, or join theirs.\nShake a window and its icicles break.\n\nCtrl+Alt+S — snow on / off · Ctrl+Alt+M — the next mode · Ctrl+Alt+C — clear the snow\nCtrl+Alt+F — frost · Ctrl+Alt+G — garland · Ctrl+Alt+H — this help";
+"sp.snowmen" = "Build Snowmen (Ctrl+Click the Snow)";
+"sp.snowman.size" = "Snowman Size";
+"sp.snowman.small" = "Small and Cute";
+"sp.snowman.medium" = "Medium";
+"sp.snowman.large" = "Large";

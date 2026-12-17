@@ -1,3 +1,10 @@
+> **Fork cu oameni de zăpadă.** Ctrl+click pe zăpada de pe o fereastră, de pe bara de activități sau de jos rostogolește
+> un bulgăre; încă un click pe el adaugă bila din mijloc, apoi capul cu fața, apoi căciula cu moț, fularul și mâinile din
+> crenguțe, iar după aceea fiecare click îi schimbă culorile. Oamenii de zăpadă merg odată cu fereastra, se înclină când
+> o miști și se sfărâmă în zăpadă dacă o smucești, o închizi sau cureți zăpada. În meniu: „Oameni de zăpadă" și
+> „Mărimea omului de zăpadă". Meniul e și în limba română. Se compilează automat pentru Windows din
+> `.github/workflows/fork-windows.yml`. Licența și drepturile de autor ale Snowpuff și Snowhush rămân cele de mai jos.
+
 <p align="center"><img src="docs/icon.png" width="128" alt="Snowpuff"></p>
 
 <h1 align="center">Snowpuff</h1>

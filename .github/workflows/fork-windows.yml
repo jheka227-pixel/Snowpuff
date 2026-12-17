@@ -1,0 +1,49 @@
+# The fork's own Windows build: every push to main builds Snowpuff-Setup.exe and publishes it as a release of this
+# repository, which the app then updates from (SNOWPUFF_REPOSITORY), so it never falls back to upstream's builds.
+name: Windows build (fork)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-windows
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      SNOWPUFF_REPOSITORY: ${{ github.repository }}
+      VERSION: 1.4.${{ 100 + github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Core tests
+        run: cargo test --release --manifest-path core/Cargo.toml
+      - name: Build
+        working-directory: windows
+        run: |
+          sed -i "0,/^version = /s/^version = \".*\"/version = \"$VERSION\"/" Cargo.toml
+          cargo build --release --bin Snowpuff
+          SNOWPUFF_APP="$(cygpath -w "$PWD/target/release/Snowpuff.exe")" cargo build --release --bin Snowpuff-Setup --features setup
+          mkdir -p ../dist
+          cp target/release/Snowpuff-Setup.exe ../dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Snowpuff-Setup
+          path: dist/Snowpuff-Setup.exe
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" dist/Snowpuff-Setup.exe --target "$GITHUB_SHA" \
+            --title "Snowpuff $VERSION (cu oameni de zăpadă)" \
+            --notes "Build automat din fork: oameni de zăpadă (Ctrl+click pe zăpadă), mărimea lor și limba română."

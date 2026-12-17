@@ -1,5 +1,6 @@
-//! Ctrl-clicks on the wallpaper, for throwing snowballs into its picture: a low-level mouse hook on a thread of its own,
-//! set only while a fight is on and taken away when it ends. It hands each Ctrl-click on the desktop of a display with a
+//! Ctrl-clicks on the wallpaper, for throwing snowballs into its picture, and on the snow, for building snowmen: a
+//! low-level mouse hook on a thread of its own, set only while a fight is on or snowmen can be built, and taken away
+//! when neither is. It hands each Ctrl-click on the desktop of a display with a
 //! fight to the snow's loop and keeps it from the desktop, which would otherwise select the icons under it; every other
 //! click goes on untouched. The hook must answer at once, or Windows takes it away.
 
@@ -28,13 +29,23 @@ static WAKE: AtomicIsize = AtomicIsize::new(0);
 static THREAD: AtomicU32 = AtomicU32::new(0);
 /// Clicks taken, in physical pixels on the shared desktop, for the snow's loop to throw.
 static TAKEN: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
+/// Where the snow lies deep enough for a snowman, and where snowmen stand, in physical pixels (fork addition).
+static SNOW: Mutex<Vec<RECT>> = Mutex::new(Vec::new());
+/// Ctrl-clicks taken on the snow, for the snow's loop to build snowmen with.
+static BUILT: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
 
 /// The displays a fight is on now, telling the snow's loop through `wake`: the hook is set while there are any and taken
 /// away once there are none.
-pub fn follow(fighting: Vec<RECT>, wake: isize) {
-    let on = !fighting.is_empty();
+/// `snow` is where snowmen can be built, or none while building them is off: the hook stays set while it is on, so it
+/// isn't set and taken away again each time a drift comes and goes.
+pub fn follow(fighting: Vec<RECT>, snow: Option<Vec<RECT>>, wake: isize) {
+    let on = !fighting.is_empty() || snow.is_some();
+    let snow = snow.unwrap_or_default();
     if let Ok(mut areas) = FIGHTING.lock() {
         *areas = fighting;
+    }
+    if let Ok(mut areas) = SNOW.lock() {
+        *areas = snow;
     }
     WAKE.store(wake, Ordering::Relaxed);
     let thread = THREAD.load(Ordering::Relaxed);
@@ -75,6 +86,16 @@ pub fn take() -> Vec<(i32, i32)> {
     TAKEN.lock().map(|mut taken| std::mem::take(&mut *taken)).unwrap_or_default()
 }
 
+/// The Ctrl-clicks on the snow taken since this was last asked.
+pub fn take_built() -> Vec<(i32, i32)> {
+    BUILT.lock().map(|mut taken| std::mem::take(&mut *taken)).unwrap_or_default()
+}
+
+/// Whether a point is where a snowman can be built or grown.
+fn over_snow(point: POINT) -> bool {
+    SNOW.lock().is_ok_and(|areas| areas.iter().any(|a| point.x >= a.left && point.x < a.right && point.y >= a.top && point.y < a.bottom))
+}
+
 /// Whether a point is on the desktop of a display a fight is on: its icons, or the wallpaper behind them.
 fn fighting_desktop_at(point: POINT) -> bool {
     let over =
@@ -97,6 +118,14 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
         if code == HC_ACTION as i32 {
             let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
             match wparam.0 as u32 {
+                WM_LBUTTONDOWN if GetAsyncKeyState(VK_CONTROL.0 as i32) < 0 && over_snow(info.pt) => {
+                    if let Ok(mut taken) = BUILT.lock() {
+                        taken.push((info.pt.x, info.pt.y));
+                    }
+                    let _ = SetEvent(HANDLE(WAKE.load(Ordering::Relaxed) as _));
+                    HELD.store(true, Ordering::Relaxed);
+                    return LRESULT(1);
+                }
                 WM_LBUTTONDOWN if GetAsyncKeyState(VK_CONTROL.0 as i32) < 0 && fighting_desktop_at(info.pt) => {
                     if let Ok(mut taken) = TAKEN.lock() {
                         taken.push((info.pt.x, info.pt.y));

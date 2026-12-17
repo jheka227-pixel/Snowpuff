@@ -971,6 +971,8 @@ const ID_SP_HELP: u32 = 516;
 const ID_SP_REPORT: u32 = 517;
 const ID_SP_SOUND: u32 = 520;
 const ID_SP_VOLUME: u32 = 530;
+const ID_SP_SNOWMEN: u32 = 540;
+const ID_SP_SNOWMAN_SIZE: u32 = 541;
 const VOLUMES: [u32; 4] = [25, 50, 75, 100];
 
 /// Ctrl+Alt and a letter, anywhere: snow on and off, the next mode, clear, frost, the garland, How to Use.
@@ -1160,6 +1162,16 @@ fn snowpuff_entries(sliders: bool) -> (Vec<Entry>, Vec<Entry>, Vec<Entry>) {
         toggle(ID_SP_GLOW, "sp.glow", extra.warm_glow),
         toggle(ID_SP_FROST, "sp.frost", extra.frost),
         toggle(ID_SP_GARLAND, "sp.garland", extra.garland),
+        toggle(ID_SP_SNOWMEN, "sp.snowmen", extra.snowmen),
+        Entry::Submenu {
+            label: tr("sp.snowman.size").to_string(),
+            entries: ["sp.snowman.small", "sp.snowman.medium", "sp.snowman.large"]
+                .iter()
+                .enumerate()
+                .map(|(i, key)| Entry::choice(ID_SP_SNOWMAN_SIZE + i as u32, tr(key), extra.snowman_size == i as u32))
+                .collect(),
+            shimmer: false,
+        },
         toggle(ID_SP_STARS, "sp.stars", extra.stars),
         toggle(ID_SP_FOG, "sp.fog", extra.fog),
         toggle(ID_SP_SWIRL, "sp.swirl", extra.blizzard),
@@ -1198,6 +1210,10 @@ fn choose_snowpuff(window: HWND, chosen: u32) -> bool {
         ID_SP_GLOW => flip(|e| e.warm_glow = !e.warm_glow),
         ID_SP_FROST => flip(|e| e.frost = !e.frost),
         ID_SP_GARLAND => flip(|e| e.garland = !e.garland),
+        ID_SP_SNOWMEN => flip(|e| e.snowmen = !e.snowmen),
+        id if (ID_SP_SNOWMAN_SIZE..ID_SP_SNOWMAN_SIZE + 3).contains(&id) => {
+            crate::extra::change(|e| e.snowman_size = id - ID_SP_SNOWMAN_SIZE);
+        }
         ID_SP_STARS => flip(|e| e.stars = !e.stars),
         ID_SP_FOG => flip(|e| e.fog = !e.fog),
         ID_SP_SWIRL => flip(|e| e.blizzard = !e.blizzard),

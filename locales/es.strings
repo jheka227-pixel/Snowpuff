@@ -121,4 +121,9 @@
 "sp.mic" = "Snowpuff no pudo abrir el micrófono para oírte soplar. Permítelo en Configuración › Privacidad y seguridad › Micrófono.";
 "sp.updated" = "Snowpuff {version}: todo lo de Snowhush 0.14";
 "sp.updated.text" = "Nieve en tu fondo de pantalla, guerras de bolas de nieve con amigos, modo Mixto y más. Lo propio de Snowpuff está en Ajustes › Magia y Sonido.";
-"sp.help.text" = "Mantén Alt y mueve el cursor cerca de un borde: dibuja en la escarcha o en el cristal empañado.\nHaz clic en un carámbano: cae tintineando. Mueve el ratón rápido: un remolino de nieve lo sigue.\nGuerra de bolas de nieve en el menú: invita a un amigo con un enlace o únete al suyo.\nSacude una ventana y se rompen sus carámbanos.\n\nCtrl+Alt+S — nieve sí / no · Ctrl+Alt+M — siguiente modo · Ctrl+Alt+C — barrer la nieve\nCtrl+Alt+F — escarcha · Ctrl+Alt+G — guirnalda · Ctrl+Alt+H — esta ayuda";
+"sp.help.text" = "Ctrl+clic en la nieve de una ventana: rueda una bola. Vuelve a hacer clic: otra bola, la cabeza y luego gorro, bufanda y brazos.\nMantén Alt y mueve el cursor cerca de un borde: dibuja en la escarcha o en el cristal empañado.\nHaz clic en un carámbano: cae tintineando. Mueve el ratón rápido: un remolino de nieve lo sigue.\nGuerra de bolas de nieve en el menú: invita a un amigo con un enlace o únete al suyo.\nSacude una ventana y se rompen sus carámbanos.\n\nCtrl+Alt+S — nieve sí / no · Ctrl+Alt+M — siguiente modo · Ctrl+Alt+C — barrer la nieve\nCtrl+Alt+F — escarcha · Ctrl+Alt+G — guirnalda · Ctrl+Alt+H — esta ayuda";
+"sp.snowmen" = "Hacer muñecos de nieve (Ctrl+clic en la nieve)";
+"sp.snowman.size" = "Tamaño del muñeco";
+"sp.snowman.small" = "Pequeño y mono";
+"sp.snowman.medium" = "Mediano";
+"sp.snowman.large" = "Grande";
