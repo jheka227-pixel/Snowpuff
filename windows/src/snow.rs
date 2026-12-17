@@ -717,9 +717,28 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                 }
             }
             let snow_zones = building.then(|| screens.iter().flat_map(|screen| screen.snowman_zones()).collect::<Vec<_>>());
+            // Fork addition: the prank sausage. Ctrl+Alt+click on a fight's desktop sends one to the others in the
+            // room; one sent here flies onto the main display; Ctrl+Alt+click on it takes it away.
+            for _ in clicks::take_pranks() {
+                if room.me().is_some() {
+                    fight::send_sausage();
+                }
+            }
+            for _ in 0..fight::take_sausages() {
+                let main = screens.iter().position(|screen| screen.monitor.bounds.left == 0 && screen.monitor.bounds.top == 0).unwrap_or(0);
+                if let Some(screen) = screens.get_mut(main) {
+                    screen.simulation.send_sausage();
+                    screen.next_due = 0;
+                }
+            }
+            for point in clicks::take_sausage_hits() {
+                let _ = screens.iter_mut().any(|screen| screen.click_sausage(point));
+            }
+            let sausage_zones: Vec<_> = screens.iter().flat_map(|screen| screen.sausage_zones()).collect();
             clicks::follow(
                 screens.iter().filter(|screen| screen.fighting()).map(|screen| screen.monitor.bounds).collect(),
                 snow_zones,
+                sausage_zones,
                 links.wake as isize,
             );
             // The first display the welcome window's snow reaches starts the snowfall on all of them.

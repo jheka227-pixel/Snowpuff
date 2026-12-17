@@ -452,11 +452,13 @@ impl SnowSimulation {
         count
     }
 
-    /// The plow's body, as a picture: which frame, where its bottom middle is, and how it is turned.
+    /// What is drawn as whole pictures: the plow's body (which frame, where its bottom middle is, and how it is
+    /// turned) and the bases of any sausages.
     pub fn plow_pictures(&self) -> Vec<PictureSprite> {
-        let Some(plow) = &self.plow else { return Vec::new() };
+        let mut pictures: Vec<PictureSprite> = self.sausage_pictures().collect();
+        let Some(plow) = &self.plow else { return pictures };
         if !plow.shown {
-            return Vec::new();
+            return pictures;
         }
         let u = plow.units();
         // The frames step the wheels on about every four points rolled.
@@ -465,7 +467,14 @@ impl SnowSimulation {
         // The picture reaches below the ground for its shadow: its bottom middle is that far under where it stands.
         let down = -BELOW * u;
         let anchor = plow.position + V2::new(-down * sin, down * cos);
-        vec![PictureSprite { picture: plow.kind.first_picture() + frame, anchor, angle: plow.tilt, flipped: plow.direction < 0.0, scale: plow.scale }]
+        pictures.push(PictureSprite {
+            picture: plow.kind.first_picture() + frame,
+            anchor,
+            angle: plow.tilt,
+            flipped: plow.direction < 0.0,
+            scale: plow.scale,
+        });
+        pictures
     }
 }
 

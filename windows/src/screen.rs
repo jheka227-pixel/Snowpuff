@@ -698,12 +698,38 @@ impl Screen {
         if self.hidden() {
             return Vec::new();
         }
+        self.physical_rects(self.simulation.snowman_spots())
+    }
+
+    /// Where prank sausages stand on this display, in physical pixels on the shared desktop (fork addition).
+    pub fn sausage_zones(&self) -> Vec<RECT> {
+        if self.hidden() {
+            return Vec::new();
+        }
+        self.physical_rects(self.simulation.sausage_spots())
+    }
+
+    /// A Ctrl+Alt-click at `point` on a sausage: it goes in a puff. Returns whether there was one.
+    pub fn click_sausage(&mut self, point: (i32, i32)) -> bool {
+        let bounds = self.monitor.bounds;
+        if point.0 < bounds.left || point.0 >= bounds.right || point.1 < bounds.top || point.1 >= bounds.bottom {
+            return false;
+        }
+        let at = self.local(point.0 as f32, point.1 as f32);
+        let gone = self.simulation.remove_sausage_at(at);
+        if gone {
+            self.next_due = 0;
+        }
+        gone
+    }
+
+    /// Rectangles in overlay points (left, bottom, right, top) in physical pixels on the shared desktop.
+    fn physical_rects(&self, spots: Vec<[f32; 4]>) -> Vec<RECT> {
         let rect = &self.monitor.rect;
         let (width, height) = physical_size(&self.monitor);
         let sx = width as f32 / self.size.0.max(1) as f32;
         let sy = height as f32 / self.size.1.max(1) as f32;
-        self.simulation
-            .snowman_spots()
+        spots
             .into_iter()
             .map(|[left, bottom, right, top]| RECT {
                 left: rect.left + (left * sx).floor() as i32,

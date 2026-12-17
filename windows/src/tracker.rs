@@ -793,6 +793,17 @@ fn corner_radius(window: HWND) -> f32 {
     }
 }
 
+/// Whether the window `id` is an ordinary app window, with a title bar or a frame to resize it by: not a menu, a
+/// tooltip or a tool window, which the garland and the creatures leave alone (fork addition).
+pub fn framed(id: isize) -> bool {
+    let window = HWND(id as *mut c_void);
+    unsafe {
+        let style = GetWindowLongPtrW(window, GWL_STYLE) as u32;
+        let extended = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32;
+        style & (WS_CAPTION.0 | WS_THICKFRAME.0) != 0 && extended & WS_EX_TOOLWINDOW.0 == 0 && class_name(window) != "#32768"
+    }
+}
+
 pub fn class_name(window: HWND) -> String {
     let mut buffer = [0u16; 128];
     let length = unsafe { GetClassNameW(window, &mut buffer) }.max(0) as usize;

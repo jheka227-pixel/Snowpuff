@@ -238,7 +238,13 @@ impl Puff {
     pub fn set_windows(&mut self, surfaces: &[WindowSurface], covers: &[[f32; 4]], interval: f32, keep: &HashSet<WindowId>, taskbar: WindowId) {
         let windows: Vec<RainWindow> = surfaces
             .iter()
-            .map(|surface| RainWindow { id: surface.id, frame: surface.frame, fronts: surface.blockers.clone(), ledge_only: surface.id == taskbar })
+            .map(|surface| RainWindow {
+                id: surface.id,
+                frame: surface.frame,
+                fronts: surface.blockers.clone(),
+                // Fork: menus and popups, such as the desktop's right-click menu, get no garland.
+                ledge_only: surface.id == taskbar || !crate::tracker::framed(surface.id),
+            })
             .collect();
         self.extras.set_windows(&windows);
         self.extras.set_covers(covers);

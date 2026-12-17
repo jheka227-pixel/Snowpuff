@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use windows::Win32::Foundation::{HANDLE, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentThreadId, SetEvent};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GA_ROOT, GetAncestor, GetMessageW, HC_ACTION, MSG, MSLLHOOKSTRUCT, PostThreadMessageW, SetWindowsHookExW,
     TranslateMessage, UnhookWindowsHookEx, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_QUIT, WindowFromPoint,
@@ -33,13 +33,21 @@ static TAKEN: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
 static SNOW: Mutex<Vec<RECT>> = Mutex::new(Vec::new());
 /// Ctrl-clicks taken on the snow, for the snow's loop to build snowmen with.
 static BUILT: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
+/// Where prank sausages stand, in physical pixels; Ctrl+Alt-clicks on them, and Ctrl+Alt-clicks on a fight's desktop
+/// that send one.
+static SAUSAGES: Mutex<Vec<RECT>> = Mutex::new(Vec::new());
+static SAUSAGE_HITS: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
+static PRANKS: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
 
 /// The displays a fight is on now, telling the snow's loop through `wake`: the hook is set while there are any and taken
 /// away once there are none.
 /// `snow` is where snowmen can be built, or none while building them is off: the hook stays set while it is on, so it
 /// isn't set and taken away again each time a drift comes and goes.
-pub fn follow(fighting: Vec<RECT>, snow: Option<Vec<RECT>>, wake: isize) {
-    let on = !fighting.is_empty() || snow.is_some();
+pub fn follow(fighting: Vec<RECT>, snow: Option<Vec<RECT>>, sausages: Vec<RECT>, wake: isize) {
+    let on = !fighting.is_empty() || snow.is_some() || !sausages.is_empty();
+    if let Ok(mut areas) = SAUSAGES.lock() {
+        *areas = sausages;
+    }
     let snow = snow.unwrap_or_default();
     if let Ok(mut areas) = FIGHTING.lock() {
         *areas = fighting;
@@ -91,6 +99,32 @@ pub fn take_built() -> Vec<(i32, i32)> {
     BUILT.lock().map(|mut taken| std::mem::take(&mut *taken)).unwrap_or_default()
 }
 
+/// Ctrl+Alt-clicks on a fight's desktop since this was last asked: each sends a sausage.
+pub fn take_pranks() -> Vec<(i32, i32)> {
+    PRANKS.lock().map(|mut taken| std::mem::take(&mut *taken)).unwrap_or_default()
+}
+
+/// Ctrl+Alt-clicks on a sausage since this was last asked: each takes it away.
+pub fn take_sausage_hits() -> Vec<(i32, i32)> {
+    SAUSAGE_HITS.lock().map(|mut taken| std::mem::take(&mut *taken)).unwrap_or_default()
+}
+
+fn over_sausage(point: POINT) -> bool {
+    SAUSAGES.lock().is_ok_and(|areas| areas.iter().any(|a| point.x >= a.left && point.x < a.right && point.y >= a.top && point.y < a.bottom))
+}
+
+/// Takes a click into `queue` and keeps it, and its button's release, from whatever is under it.
+fn take_into(queue: &Mutex<Vec<(i32, i32)>>, point: POINT) -> LRESULT {
+    if let Ok(mut taken) = queue.lock() {
+        taken.push((point.x, point.y));
+    }
+    unsafe {
+        let _ = SetEvent(HANDLE(WAKE.load(Ordering::Relaxed) as _));
+    }
+    HELD.store(true, Ordering::Relaxed);
+    LRESULT(1)
+}
+
 /// Whether a point is where a snowman can be built or grown.
 fn over_snow(point: POINT) -> bool {
     SNOW.lock().is_ok_and(|areas| areas.iter().any(|a| point.x >= a.left && point.x < a.right && point.y >= a.top && point.y < a.bottom))
@@ -117,7 +151,11 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
     unsafe {
         if code == HC_ACTION as i32 {
             let info = &*(lparam.0 as *const MSLLHOOKSTRUCT);
+            let ctrl = GetAsyncKeyState(VK_CONTROL.0 as i32) < 0;
+            let alt = GetAsyncKeyState(VK_MENU.0 as i32) < 0;
             match wparam.0 as u32 {
+                WM_LBUTTONDOWN if ctrl && alt && over_sausage(info.pt) => return take_into(&SAUSAGE_HITS, info.pt),
+                WM_LBUTTONDOWN if ctrl && alt && fighting_desktop_at(info.pt) => return take_into(&PRANKS, info.pt),
                 WM_LBUTTONDOWN if GetAsyncKeyState(VK_CONTROL.0 as i32) < 0 && over_snow(info.pt) => {
                     if let Ok(mut taken) = BUILT.lock() {
                         taken.push((info.pt.x, info.pt.y));
