@@ -14,7 +14,8 @@ use super::{MAX_MOTES, Mote, PictureSprite, SnowSimulation, Sprite, WindowId};
 use crate::geometry::V2;
 
 /// The pictures, in order: each vehicle's frames as its wheels or tracks turn, facing right.
-pub const PLOW_PICTURES: [&str; 8] = ["truck-0", "truck-1", "truck-2", "truck-3", "snowcat-0", "snowcat-1", "snowcat-2", "snowcat-3"];
+/// The last is the base a prank sausage stands on.
+pub const PLOW_PICTURES: [&str; 9] = ["truck-0", "truck-1", "truck-2", "truck-3", "snowcat-0", "snowcat-1", "snowcat-2", "snowcat-3", "sausage-base"];
 /// Frames each vehicle has.
 const FRAMES: usize = 4;
 /// Points in a picture's own units: they are drawn at 0.6 points to a unit.

@@ -465,6 +465,11 @@ mod tests {
     }
 
     #[test]
+    fn its_base_is_among_the_pictures() {
+        assert_eq!(super::super::PLOW_PICTURES[BASE_PICTURE], "sausage-base");
+    }
+
+    #[test]
     fn from_nowhere_it_comes_from_a_side() {
         let mut sim = SnowSimulation::new(800.0, 600.0, 0.0);
         sim.send_sausage(None);
