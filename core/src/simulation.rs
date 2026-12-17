@@ -13,6 +13,7 @@ mod ghosts;
 mod neighbours;
 mod picture;
 mod plow;
+pub use plow::PLOW_PICTURES;
 mod pumpkins;
 mod rain;
 mod snowmen;
@@ -236,6 +237,18 @@ impl Default for Sprite {
             scene_light: 0.0,
         }
     }
+}
+
+/// A picture drawn whole, such as the snowplow's body (fork addition): `PLOW_PICTURES[picture]`, the middle of its
+/// bottom at `anchor`, turned `angle` radians counterclockwise about it, mirrored to face left when `flipped`, and
+/// `scale` times its usual size.
+#[derive(Clone, Copy, Debug)]
+pub struct PictureSprite {
+    pub picture: usize,
+    pub anchor: V2,
+    pub angle: f32,
+    pub flipped: bool,
+    pub scale: f32,
 }
 
 /// A Halloween sign a ghost holds up, or lets fall: the picture of `SIGN_CAPTIONS[caption]`, its stick's foot at

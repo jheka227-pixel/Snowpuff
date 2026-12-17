@@ -1,74 +1,117 @@
-//! A little snowplow that clears the drifts (fork addition).
+//! A snowplow that clears the drifts (fork addition).
 //!
-//! Sent now and then, or by hand, it drives along the drift at the bottom of the screen from one side to the other, then
-//! drops onto each window with snow on it and drives across that too, its blade scraping the snow off and throwing it
-//! up in clumps and powder. Its beacon blinks, its wheels turn, and it hops over any snowman in its way. It is drawn
-//! from the simulation's round sprites, as the snowmen are.
+//! Sent now and then, or by hand, it first drives along the drift at the bottom of the screen from one side to the
+//! other. Then it drops onto each window with snow on it, top one first, and drives across that too; off the far end it
+//! falls, lands on the drift below with a bounce and drives off the screen, clearing as it goes. Its blade scrapes the
+//! snow off and throws it up in clumps and powder, and it hops over any snowman in its way.
+//!
+//! Each trip it is a plow truck or a tracked snowcat, at random. Its body is a picture (`PictureSprite`, drawn by the
+//! platform from `PLOW_PICTURES`); the beacon's glow and the snow it throws are sprites.
 
 use std::f32::consts::PI;
 
-use super::{MAX_MOTES, Mote, SnowSimulation, Sprite, WindowId};
+use super::{MAX_MOTES, Mote, PictureSprite, SnowSimulation, Sprite, WindowId};
 use crate::geometry::V2;
 
+/// The pictures, in order: each vehicle's frames as its wheels or tracks turn, facing right.
+pub const PLOW_PICTURES: [&str; 8] = ["truck-0", "truck-1", "truck-2", "truck-3", "snowcat-0", "snowcat-1", "snowcat-2", "snowcat-3"];
+/// Frames each vehicle has.
+const FRAMES: usize = 4;
+/// Points in a picture's own units: they are drawn at 0.6 points to a unit.
+const UNIT: f32 = 0.6;
+/// The pictures reach this far below the ground, for the shadow, in units.
+const BELOW: f32 = 6.0;
+
 /// Points a second along a drift.
-const SPEED: f32 = 120.0;
-/// Half the length of the plow, blade to bumper, in points.
-const HALF: f32 = 24.0;
-/// Snow it leaves behind on the ground, in points.
+const SPEED: f32 = 110.0;
+/// Snow it leaves behind, in points.
 const KEEP: f32 = 0.4;
 /// Windows it visits on one trip.
 const MOST_WINDOWS: usize = 6;
-/// Sprites one plow takes, at most.
-pub(super) const PLOW_SPRITES: usize = 96;
+/// Sprites one plow takes, at most: its glows.
+pub(super) const PLOW_SPRITES: usize = 4;
 /// Seconds a hop over a snowman takes.
-const HOP: f32 = 0.55;
-
-const BODY: [f32; 3] = [1.0, 0.74, 0.16];
-const BODY_DARK: [f32; 3] = [0.9, 0.55, 0.1];
-const CAB: [f32; 3] = [0.98, 0.68, 0.12];
-const GLASS: [f32; 3] = [0.42, 0.62, 0.8];
-const TYRE: [f32; 3] = [0.16, 0.16, 0.2];
-const HUB: [f32; 3] = [0.78, 0.8, 0.86];
-const BLADE: [f32; 3] = [0.72, 0.76, 0.84];
+const HOP: f32 = 0.6;
 const BEACON: [f32; 3] = [1.0, 0.5, 0.05];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Truck,
+    Snowcat,
+}
+
+impl Kind {
+    /// From its middle to the blade's tip and to its back, in units.
+    fn front(self) -> f32 {
+        match self {
+            Kind::Truck => 71.0,
+            Kind::Snowcat => 63.0,
+        }
+    }
+
+    fn back(self) -> f32 {
+        match self {
+            Kind::Truck => 64.0,
+            Kind::Snowcat => 50.0,
+        }
+    }
+
+    /// Its beacons, in units from the middle of where it stands.
+    fn beacons(self) -> &'static [(f32, f32)] {
+        match self {
+            Kind::Truck => &[(10.0, 70.0)],
+            Kind::Snowcat => &[(-11.0, 73.0), (-22.0, 73.0)],
+        }
+    }
+
+    fn first_picture(self) -> usize {
+        match self {
+            Kind::Truck => 0,
+            Kind::Snowcat => FRAMES,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Stage {
+    /// Driving along a drift: the ground when it is the ground's, a window's top edge otherwise. `x` is from the
+    /// layer's left.
+    Driving { x: f32 },
     /// Dropping onto a window's top edge from above, `height` points over it.
-    Dropping {
-        height: f32,
-        speed: f32,
-    },
-    Driving,
-    /// Gone over the end of a window: falling and tumbling, from where it left.
-    Falling {
-        position: V2,
-        velocity: V2,
-        turn: f32,
-        age: f32,
-    },
+    Dropping { x: f32, height: f32, speed: f32 },
+    /// Gone over the end of a window: falling, tumbling a little, to the drift at the bottom.
+    Falling { position: V2, velocity: V2, spin: f32 },
+    /// Back on the ground after a window, driving off the screen.
+    Leaving { x: f32 },
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct Plow {
+    kind: Kind,
     /// The drifts still to clear, the one it is on first.
     route: Vec<WindowId>,
-    /// From the left of its drift's layer.
-    x: f32,
     direction: f32,
     stage: Stage,
-    /// Seconds since it set out: blinks the beacon and turns the wheels.
+    /// Seconds since it set out: blinks the beacon.
     clock: f32,
+    /// How far its wheels have rolled, in points: picks the frame.
+    rolled: f32,
     /// How far along a hop it is, zero when on the snow.
     hop: f32,
     hop_height: f32,
-    /// Snow pushed up in front of the blade, in square points; it spills over as it grows.
-    berm: f32,
-    /// Where it was last drawn, and how tilted.
+    /// A small bounce after landing, as height and speed.
+    bounce: (f32, f32),
+    /// Where its middle stands, and how tilted it is, as last worked out.
     position: V2,
     tilt: f32,
     shown: bool,
     scale: f32,
+}
+
+impl Plow {
+    fn units(&self) -> f32 {
+        UNIT * self.scale
+    }
 }
 
 impl SnowSimulation {
@@ -98,17 +141,19 @@ impl SnowSimulation {
         if route.is_empty() {
             return false;
         }
+        let kind = if self.air.random.next() < 0.5 { Kind::Truck } else { Kind::Snowcat };
         let direction = if self.air.random.next() < 0.5 { 1.0 } else { -1.0 };
         let mut plow = Plow {
+            kind,
             route,
-            x: 0.0,
             direction,
-            stage: Stage::Driving,
+            stage: Stage::Driving { x: 0.0 },
             clock: 0.0,
+            rolled: 0.0,
             hop: 0.0,
             hop_height: 0.0,
-            berm: 0.0,
-            position: V2::ZERO,
+            bounce: (0.0, 0.0),
+            position: V2::new(-1000.0, -1000.0),
             tilt: 0.0,
             shown: false,
             scale: scale.clamp(0.6, 1.8),
@@ -123,136 +168,171 @@ impl SnowSimulation {
         self.plow.is_some()
     }
 
+    fn plow_layer(&self, id: WindowId) -> Option<usize> {
+        self.ids.iter().position(|&known| known == id)
+    }
+
     /// Puts the plow at the start of the drift first on its route: off the screen's edge for the ground, dropping
-    /// from above for a window.
+    /// from above onto a window's near end.
     fn start_leg(&self, plow: &mut Plow) {
         let Some(&id) = plow.route.first() else { return };
-        let Some(li) = self.ids.iter().position(|&known| known == id) else { return };
+        let Some(li) = self.plow_layer(id) else { return };
         let layer = &self.layers[li];
-        let half = HALF * plow.scale;
+        let u = plow.units();
         if li == 0 {
-            plow.x = if plow.direction > 0.0 { -half * 2.5 } else { layer.width() + half * 2.5 };
-            plow.stage = Stage::Driving;
+            let off = plow.kind.front().max(plow.kind.back()) * u + 10.0;
+            plow.stage = Stage::Driving { x: if plow.direction > 0.0 { -off } else { layer.width() + off } };
         } else {
-            // Windows are crossed the other way from the last, so it zigzags down the screen.
-            plow.direction = -plow.direction;
-            plow.x = if plow.direction > 0.0 { half * 1.1 } else { layer.width() - half * 1.1 };
-            plow.stage = Stage::Dropping { height: 160.0, speed: 0.0 };
+            // It drives toward the nearer side of the screen, so it lands with room left to drive off.
+            let middle = layer.base().x + layer.width() / 2.0;
+            plow.direction = if middle < self.width / 2.0 { -1.0 } else { 1.0 };
+            let x = if plow.direction > 0.0 { plow.kind.back() * u * 0.6 } else { layer.width() - plow.kind.back() * u * 0.6 };
+            plow.stage = Stage::Dropping { x, height: 220.0, speed: 0.0 };
         }
-        plow.berm = 0.0;
         plow.hop = 0.0;
+    }
+
+    /// The leg is done: on to the next drift, or home.
+    fn next_leg(&self, plow: &mut Plow) -> bool {
+        if !plow.route.is_empty() {
+            plow.route.remove(0);
+        }
+        if plow.route.is_empty() {
+            return false;
+        }
+        self.start_leg(plow);
+        true
     }
 
     pub(super) fn tend_plow(&mut self, dt: f32) {
         let Some(mut plow) = self.plow.take() else { return };
         plow.clock += dt;
-        let half = HALF * plow.scale;
-        let keep_going = loop {
-            let Some(&id) = plow.route.first() else { break false };
-            let Some(li) = self.ids.iter().position(|&known| known == id) else {
-                // Its window went: on to the next.
-                plow.route.remove(0);
-                self.start_leg(&mut plow);
-                continue;
-            };
-            match plow.stage {
-                Stage::Falling { mut position, mut velocity, mut turn, mut age } => {
-                    age += dt;
-                    velocity.y -= 900.0 * dt;
-                    position += velocity * dt;
-                    turn += plow.direction * -3.2 * dt;
-                    plow.position = position;
-                    plow.tilt = turn;
-                    plow.shown = true;
-                    if age > 0.7 || position.y < -60.0 {
-                        self.puff_plow(position, plow.scale);
-                        plow.route.remove(0);
-                        self.start_leg(&mut plow);
-                        if plow.route.is_empty() {
-                            break false;
-                        }
-                    } else {
-                        plow.stage = Stage::Falling { position, velocity, turn, age };
-                    }
-                    break true;
-                }
-                Stage::Dropping { mut height, mut speed } => {
-                    speed += 1100.0 * dt;
-                    height -= speed * dt;
-                    if height <= 0.0 {
-                        // A little bounce as it lands.
-                        if speed > 160.0 {
-                            speed = -speed * 0.3;
-                            height = 0.0;
-                            self.puff_plow(self.plow_ground(li, plow.x), plow.scale * 0.6);
-                        } else {
-                            plow.stage = Stage::Driving;
-                            plow.position = self.plow_ground(li, plow.x);
-                            break true;
-                        }
-                    }
-                    plow.stage = Stage::Dropping { height, speed };
-                    plow.position = self.plow_ground(li, plow.x) + V2::new(0.0, height.max(0.0));
-                    plow.tilt = 0.0;
-                    plow.shown = self.layers[li].index(self.layers[li].base().x + plow.x).is_some_and(|i| self.layers[li].visible[i]);
-                    break true;
-                }
-                Stage::Driving => {
-                    let width = self.layers[li].width();
-                    let before = plow.x;
-                    plow.x += plow.direction * SPEED * plow.scale.sqrt() * dt;
-                    // The blade scrapes what lies between where it was and where it is.
-                    let blade_from = before + plow.direction * half;
-                    let blade_to = plow.x + plow.direction * half;
-                    let scraped = self.scrape(li, blade_from, blade_to);
-                    plow.berm = plow.berm * (-1.5 * dt).exp() + scraped;
-                    let blade = self.plow_ground(li, blade_to.clamp(0.0, width));
-                    self.spray_plow(blade, plow.direction, scraped, plow.berm, plow.scale);
-                    self.hop_snowmen(&mut plow, id, li, dt);
-                    let ground = self.plow_ground(li, plow.x.clamp(0.0, width));
-                    let hop = if plow.hop > 0.0 { 4.0 * plow.hop_height * plow.hop * (1.0 - plow.hop) } else { 0.0 };
-                    plow.position = ground + V2::new(0.0, hop);
-                    plow.position.x = self.layers[li].base().x + plow.x;
-                    // It rocks a little over the uneven snow.
-                    plow.tilt = (plow.clock * 9.0).sin() * 0.025 + if plow.hop > 0.0 { plow.direction * (0.5 - plow.hop) * 0.5 } else { 0.0 };
-                    let layer = &self.layers[li];
-                    plow.shown = layer.index(plow.position.x).is_none_or(|i| layer.visible[i]);
-                    let past = if plow.direction > 0.0 {
-                        plow.x > width + if li == 0 { half * 2.5 } else { half * 0.2 }
-                    } else {
-                        plow.x < if li == 0 { -half * 2.5 } else { -half * 0.2 }
-                    };
-                    if past {
-                        if li == 0 {
-                            plow.route.remove(0);
-                            self.start_leg(&mut plow);
-                            if plow.route.is_empty() {
-                                break false;
-                            }
-                        } else {
-                            let velocity = V2::new(plow.direction * SPEED * 0.8, 120.0);
-                            plow.stage = Stage::Falling { position: plow.position, velocity, turn: 0.0, age: 0.0 };
-                        }
-                    }
-                    break true;
-                }
-            }
-        };
-        if keep_going && !plow.route.is_empty() {
+        let going = self.move_plow(&mut plow, dt);
+        if going {
             self.plow = Some(plow);
         }
         self.restyled = true;
         self.air.heights_changed = true;
     }
 
-    /// Where the plow's wheels touch at `x` from the left of layer `li`: on the bed under the snow.
-    fn plow_ground(&self, li: usize, x: f32) -> V2 {
-        let layer = &self.layers[li];
-        let at = layer.base().x + x;
-        match layer.index(at) {
-            Some(i) => V2::new(at, layer.floor(i) + layer.heights[i].min(KEEP)),
-            None => V2::new(at, layer.base().y),
+    fn move_plow(&mut self, plow: &mut Plow, dt: f32) -> bool {
+        let u = plow.units();
+        let speed = SPEED * plow.scale.sqrt();
+        // The small bounce after landing.
+        if plow.bounce.0 > 0.0 || plow.bounce.1 > 0.0 {
+            plow.bounce.1 -= 900.0 * dt;
+            plow.bounce.0 += plow.bounce.1 * dt;
+            if plow.bounce.0 <= 0.0 {
+                plow.bounce = (0.0, 0.0);
+            }
         }
+        match plow.stage {
+            Stage::Falling { mut position, mut velocity, mut spin } => {
+                velocity.y -= 1000.0 * dt;
+                position += velocity * dt;
+                spin += plow.direction * -2.4 * dt;
+                plow.tilt = spin.clamp(-0.6, 0.6);
+                plow.position = position;
+                plow.shown = true;
+                let ground = self.layers[0].index(position.x).map(|i| self.plow_ground(0, i));
+                match ground {
+                    Some(floor) if position.y <= floor && velocity.y < 0.0 => {
+                        // Lands on its wheels with a bump and a puff, and drives off along the ground.
+                        plow.tilt = 0.0;
+                        plow.position.y = floor;
+                        plow.bounce = (0.1, (-velocity.y * 0.22).min(220.0));
+                        self.puff_plow(V2::new(position.x, floor), plow.scale);
+                        let x = position.x - self.layers[0].base().x;
+                        plow.stage = Stage::Leaving { x };
+                    }
+                    _ if position.y < -120.0 => return self.next_leg(plow),
+                    _ => plow.stage = Stage::Falling { position, velocity, spin },
+                }
+                true
+            }
+            Stage::Dropping { x, mut height, speed: mut falling } => {
+                let Some(li) = plow.route.first().and_then(|&id| self.plow_layer(id)) else { return self.next_leg(plow) };
+                falling += 1100.0 * dt;
+                height -= falling * dt;
+                let at = self.layers[li].base().x + x;
+                let floor = self.layers[li].index(at).map_or(self.layers[li].base().y, |i| self.plow_ground(li, i));
+                if height <= 0.0 {
+                    plow.bounce = (0.1, (falling * 0.25).min(200.0));
+                    // Landing, it knocks the snow off where it comes down, back to blade.
+                    let (back, front) = (plow.kind.back() * u, plow.kind.front() * u);
+                    let (from, to) = if plow.direction > 0.0 { (x - back - 4.0, x + front) } else { (x - front, x + back + 4.0) };
+                    self.scrape(li, from, to);
+                    self.puff_plow(V2::new(at, floor), plow.scale * 0.7);
+                    plow.stage = Stage::Driving { x };
+                    height = 0.0;
+                } else {
+                    plow.stage = Stage::Dropping { x, height, speed: falling };
+                }
+                plow.position = V2::new(at, floor + height);
+                plow.tilt = 0.0;
+                plow.shown = self.layers[li].index(at).is_none_or(|i| self.layers[li].visible[i]);
+                true
+            }
+            Stage::Driving { x } | Stage::Leaving { x } => {
+                let leaving = matches!(plow.stage, Stage::Leaving { .. });
+                let li = if leaving {
+                    0
+                } else {
+                    match plow.route.first().and_then(|&id| self.plow_layer(id)) {
+                        Some(li) => li,
+                        None => {
+                            // Its window went from under it: it falls.
+                            let velocity = V2::new(plow.direction * speed * 0.6, 0.0);
+                            plow.stage = Stage::Falling { position: plow.position, velocity, spin: 0.0 };
+                            return true;
+                        }
+                    }
+                };
+                let width = self.layers[li].width();
+                let moved = plow.direction * speed * dt;
+                let x2 = x + moved;
+                plow.rolled += moved.abs();
+                // The blade scrapes what lies between where it was and where it is.
+                let front = plow.kind.front() * u;
+                let scraped = self.scrape(li, x + plow.direction * front, x2 + plow.direction * front);
+                let base = self.layers[li].base().x;
+                let blade_x = base + x2 + plow.direction * front;
+                let blade_floor = self.layers[li].index(blade_x).map_or(self.layers[li].base().y, |i| self.plow_ground(li, i));
+                self.spray_plow(V2::new(blade_x, blade_floor), plow.direction, scraped, plow.scale);
+                self.hop_snowmen(plow, self.ids[li], li, blade_x, dt);
+                let middle = base + x2;
+                let floor = self.layers[li].index(middle).map_or(self.layers[li].base().y, |i| self.plow_ground(li, i));
+                let hop = if plow.hop > 0.0 { 4.0 * plow.hop_height * plow.hop * (1.0 - plow.hop) } else { 0.0 };
+                plow.position = V2::new(middle, floor + hop + plow.bounce.0);
+                plow.tilt = (plow.clock * 8.0).sin() * 0.012 + if plow.hop > 0.0 { plow.direction * (0.5 - plow.hop) * 0.35 } else { 0.0 };
+                let layer = &self.layers[li];
+                plow.shown = layer.index(middle).is_none_or(|i| layer.visible[i]);
+                let off = plow.kind.front().max(plow.kind.back()) * u + 10.0;
+                if li == 0 {
+                    // Along the ground it goes on until it is off the screen.
+                    let past = if plow.direction > 0.0 { x2 > width + off } else { x2 < -off };
+                    if past {
+                        return self.next_leg(plow);
+                    }
+                } else {
+                    // Its middle past the end of the window, it goes over.
+                    let past = if plow.direction > 0.0 { x2 > width } else { x2 < 0.0 };
+                    if past {
+                        let velocity = V2::new(plow.direction * speed, 60.0);
+                        plow.stage = Stage::Falling { position: plow.position, velocity, spin: 0.0 };
+                        return true;
+                    }
+                }
+                plow.stage = if leaving { Stage::Leaving { x: x2 } } else { Stage::Driving { x: x2 } };
+                true
+            }
+        }
+    }
+
+    /// Where the plow's wheels touch at column `i` of layer `li`: on the bed under the snow.
+    fn plow_ground(&self, li: usize, i: usize) -> f32 {
+        let layer = &self.layers[li];
+        layer.floor(i) + layer.heights[i].min(KEEP)
     }
 
     /// Clears the columns of layer `li` between `from` and `to`, from its left; returns the snow taken, in square points.
@@ -276,7 +356,7 @@ impl SnowSimulation {
     }
 
     /// Throws up the snow the blade took: clumps that fly ahead and land, and powder.
-    fn spray_plow(&mut self, blade: V2, direction: f32, scraped: f32, berm: f32, scale: f32) {
+    fn spray_plow(&mut self, blade: V2, direction: f32, scraped: f32, scale: f32) {
         let random = &mut self.air.random;
         let clumps = (scraped / 14.0).min(6.0) as usize + usize::from(random.next() < scraped / 14.0 % 1.0);
         let powder = (scraped / 6.0).min(8.0) as usize;
@@ -286,10 +366,10 @@ impl SnowSimulation {
             }
             let random = &mut self.air.random;
             let clump = k < clumps;
-            let up = random.range(140.0, 300.0) * if clump { 1.0 } else { 0.6 };
-            let out = direction * random.range(40.0, 170.0) + random.range(-30.0, 30.0);
-            let size = if clump { random.range(1.6, 3.2) * (0.8 + (berm / 600.0).min(0.6)) * scale } else { random.range(0.8, 1.6) * scale };
-            let at = blade + V2::new(direction * 3.0, random.range(2.0, 10.0) * scale);
+            let up = random.range(150.0, 320.0) * if clump { 1.0 } else { 0.6 };
+            let out = direction * random.range(40.0, 180.0) + random.range(-30.0, 30.0);
+            let size = if clump { random.range(1.6, 3.2) * scale } else { random.range(0.8, 1.6) * scale };
+            let at = blade + V2::new(direction * 2.0, random.range(2.0, 14.0) * scale);
             self.air.motes.push(Mote {
                 position: at,
                 velocity: V2::new(out, up),
@@ -303,19 +383,19 @@ impl SnowSimulation {
         }
     }
 
-    /// A puff of powder where it lands or goes.
+    /// A puff of powder where it lands.
     fn puff_plow(&mut self, at: V2, scale: f32) {
-        for _ in 0..16 {
+        for _ in 0..18 {
             if self.air.motes.len() >= MAX_MOTES {
                 break;
             }
             let random = &mut self.air.random;
             let angle = random.range(0.1, PI - 0.1);
-            let speed = random.range(40.0, 140.0) * scale;
+            let speed = random.range(40.0, 150.0) * scale;
             self.air.motes.push(Mote {
-                position: at + V2::new(random.range(-14.0, 14.0) * scale, random.range(0.0, 8.0) * scale),
+                position: at + V2::new(random.range(-30.0, 30.0) * scale, random.range(0.0, 8.0) * scale),
                 velocity: V2::new(angle.cos() * speed, angle.sin() * speed),
-                size: random.range(1.0, 2.2) * scale,
+                size: random.range(1.0, 2.4) * scale,
                 alpha: 0.8,
                 age: 0.0,
                 life: random.range(0.5, 1.0),
@@ -324,22 +404,23 @@ impl SnowSimulation {
         }
     }
 
-    /// Hops over a snowman standing just ahead on the same drift, or carries on with a hop begun.
-    fn hop_snowmen(&mut self, plow: &mut Plow, id: WindowId, li: usize, dt: f32) {
+    /// Hops over a snowman standing just ahead of the blade on the same drift, or carries on with a hop begun.
+    fn hop_snowmen(&mut self, plow: &mut Plow, id: WindowId, li: usize, blade: f32, dt: f32) {
         if plow.hop > 0.0 {
-            plow.hop += dt / HOP;
+            // Slow enough a hop that the whole length of it passes over him.
+            let length = (plow.kind.front() + plow.kind.back()) * plow.units();
+            let duration = HOP.max((length + 30.0) / (SPEED * plow.scale.sqrt()));
+            plow.hop += dt / duration;
             if plow.hop >= 1.0 {
                 plow.hop = 0.0;
-                self.puff_plow(self.plow_ground(li, plow.x), plow.scale * 0.5);
+                let at = self.layers[li].index(plow.position.x).map_or(plow.position.y, |i| self.plow_ground(li, i));
+                self.puff_plow(V2::new(plow.position.x, at), plow.scale * 0.6);
             }
             return;
         }
-        let half = HALF * plow.scale;
-        let base = self.layers[li].base().x;
-        let front = base + plow.x + plow.direction * half;
-        if let Some(height) = self.snowman_ahead(id, front, plow.direction, half * 1.2) {
+        if let Some(height) = self.snowman_ahead(id, blade, plow.direction, 30.0) {
             plow.hop = 1e-3;
-            plow.hop_height = height + 10.0;
+            plow.hop_height = height + 16.0;
         }
     }
 
@@ -347,131 +428,44 @@ impl SnowSimulation {
         if self.plow.is_some() { PLOW_SPRITES } else { 0 }
     }
 
+    /// The beacon's glow, blinking, over the plow's picture.
     pub(super) fn write_plow(&self, buffer: &mut [Sprite]) -> usize {
         let Some(plow) = &self.plow else { return 0 };
         if !plow.shown {
             return 0;
         }
-        let mut out = Vec::with_capacity(PLOW_SPRITES);
-        draw_plow(plow.position, plow.direction, plow.tilt, plow.clock, plow.scale, plow.berm, &mut out);
-        let occluders: &[[f32; 4]] = plow
-            .route
-            .first()
-            .and_then(|&id| self.ids.iter().position(|&known| known == id))
-            .filter(|_| !matches!(plow.stage, Stage::Falling { .. }))
-            .map_or(&[], |li| self.layers[li].occluders.as_slice());
+        let u = plow.units();
+        let (sin, cos) = plow.tilt.sin_cos();
         let mut count = 0;
-        for sprite in out.into_iter().take(PLOW_SPRITES) {
-            let p = sprite.position;
-            if occluders.iter().any(|o| p.x >= o[0] && p.x <= o[2] && p.y >= o[1] && p.y <= o[3]) {
-                continue;
-            }
+        for (k, &(bx, by)) in plow.kind.beacons().iter().enumerate() {
             if count >= buffer.len() {
                 break;
             }
-            buffer[count] = sprite;
+            // Two beacons blink in turn.
+            let blink = ((plow.clock * 5.0 + k as f32 * PI).sin() * 0.5 + 0.5).powf(2.0);
+            let (x, y) = (bx * plow.direction * u, by * u);
+            let at = plow.position + V2::new(x * cos - y * sin, x * sin + y * cos);
+            buffer[count] =
+                Sprite { position: at, size: 15.0 * plow.scale, alpha: 0.5 * blink, soft: 1.0, tint: BEACON, tint_amount: 1.0, ..Sprite::default() };
             count += 1;
         }
         count
     }
-}
 
-fn dot(position: V2, size: f32, color: [f32; 3]) -> Sprite {
-    Sprite { position, size: size.max(0.9), alpha: 1.0, soft: -0.55, tint: color, tint_amount: 1.0, ..Sprite::default() }
-}
-
-fn glow(position: V2, size: f32, color: [f32; 3], alpha: f32) -> Sprite {
-    Sprite { position, size, alpha, soft: 1.0, tint: color, tint_amount: 1.0, ..Sprite::default() }
-}
-
-/// The plow's sprites, back to front: `at` is between its wheels on the snow, `direction` the way it faces.
-fn draw_plow(at: V2, direction: f32, tilt: f32, clock: f32, scale: f32, berm: f32, out: &mut Vec<Sprite>) {
-    let (sin, cos) = tilt.sin_cos();
-    // Its own points: x forward, y up, in points at scale one.
-    let place = |x: f32, y: f32| -> V2 {
-        let (x, y) = (x * direction * scale, y * scale);
-        at + V2::new(x * cos - y * sin, x * sin + y * cos)
-    };
-    let s = scale;
-
-    // The beacon's glow behind everything, blinking.
-    let blink = ((clock * 5.0).sin() * 0.5 + 0.5).powf(2.0);
-    out.push(glow(place(-8.0, 33.0), 16.0 * s, BEACON, 0.35 * blink));
-
-    // The cab, behind the body: a rounded block with a window.
-    for row in 0..3 {
-        for col in 0..5 {
-            out.push(dot(place(-15.0 + col as f32 * 3.2, 18.0 + row as f32 * 3.6), 4.4 * s, CAB));
+    /// The plow's body, as a picture: which frame, where its bottom middle is, and how it is turned.
+    pub fn plow_pictures(&self) -> Vec<PictureSprite> {
+        let Some(plow) = &self.plow else { return Vec::new() };
+        if !plow.shown {
+            return Vec::new();
         }
-    }
-    for col in 0..5 {
-        out.push(dot(place(-14.0 + col as f32 * 2.6, 24.0), 2.6 * s, GLASS));
-    }
-    out.push(dot(place(-5.5, 25.4), 0.9 * s, [1.0; 3]));
-    out.push(dot(place(-7.5, 25.6), 0.6 * s, [1.0; 3]));
-    // The roof and the beacon on it.
-    for col in 0..5 {
-        out.push(dot(place(-15.0 + col as f32 * 3.2, 28.6), 3.0 * s, CAB));
-    }
-    out.push(dot(place(-8.0, 33.0), 2.6 * s, BEACON));
-    out.push(dot(place(-8.6, 33.8), 0.9 * s, [1.0, 0.92, 0.7]));
-
-    // The body: two rows of round lumps, darker below.
-    for k in 0..8 {
-        let x = -19.0 + k as f32 * 5.2;
-        out.push(dot(place(x, 8.5), 5.0 * s, BODY_DARK));
-    }
-    for k in 0..8 {
-        let x = -19.0 + k as f32 * 5.2;
-        out.push(dot(place(x, 12.5), 5.0 * s, BODY));
-    }
-    // A stripe and a headlight.
-    for k in 0..6 {
-        out.push(dot(place(-15.0 + k as f32 * 5.0, 10.6), 1.2 * s, [0.25, 0.22, 0.22]));
-    }
-    out.push(glow(place(19.0, 11.0), 7.0 * s, [1.0, 0.96, 0.7], 0.45));
-    out.push(dot(place(18.5, 11.0), 2.0 * s, [1.0, 0.97, 0.78]));
-
-    // The bonnet's grille.
-    for k in 0..3 {
-        out.push(dot(place(13.0 + k as f32 * 1.8, 14.5), 0.8 * s, BODY_DARK));
-    }
-
-    // Wheels, their spokes turning with the distance gone.
-    let turn = -clock * 9.0;
-    for x in [-12.0, 9.0] {
-        out.push(dot(place(x, 4.6), 5.0 * s, TYRE));
-        out.push(dot(place(x, 4.6), 2.2 * s, HUB));
-        for k in 0..2 {
-            let angle = turn + k as f32 * PI;
-            out.push(dot(place(x + angle.cos() * 3.4, 4.6 + angle.sin() * 3.4), 0.9 * s, HUB));
-        }
-    }
-
-    // The blade out front, on its arm, and the snow heaped against it.
-    for k in 0..3 {
-        out.push(dot(place(19.0 + k as f32 * 2.0, 6.0), 1.4 * s, BLADE));
-    }
-    for k in 0..6 {
-        let y = 1.5 + k as f32 * 2.6;
-        out.push(dot(place(25.0 - (k as f32 - 2.5).abs() * 0.5, y), 2.1 * s, BLADE));
-    }
-    let heap = (berm / 180.0).clamp(0.0, 1.0);
-    if heap > 0.05 {
-        for k in 0..5 {
-            let t = k as f32 / 4.0;
-            let size = (2.0 + 3.6 * heap) * (1.0 - 0.35 * t) * s;
-            out.push(Sprite {
-                position: place(28.5 + t * 6.0 * heap, 2.0 + (1.0 - t) * 6.0 * heap),
-                size,
-                alpha: 1.0,
-                soft: -0.2,
-                tint: [0.9, 0.94, 1.0],
-                tint_amount: 0.0,
-                lump: 0.3 + t * 0.5,
-                ..Sprite::default()
-            });
-        }
+        let u = plow.units();
+        // The frames step the wheels on about every four points rolled.
+        let frame = (plow.rolled / (4.0 * plow.scale)) as usize % FRAMES;
+        let (sin, cos) = plow.tilt.sin_cos();
+        // The picture reaches below the ground for its shadow: its bottom middle is that far under where it stands.
+        let down = -BELOW * u;
+        let anchor = plow.position + V2::new(-down * sin, down * cos);
+        vec![PictureSprite { picture: plow.kind.first_picture() + frame, anchor, angle: plow.tilt, flipped: plow.direction < 0.0, scale: plow.scale }]
     }
 }
 
@@ -489,17 +483,27 @@ mod tests {
         sim
     }
 
+    fn run(sim: &mut SnowSimulation, seconds: f32) -> Vec<(V2, bool)> {
+        let mut seen = Vec::new();
+        let mut t = 0.0;
+        while sim.plowing() && t < seconds {
+            sim.tend_plow(1.0 / 60.0);
+            sim.tend_snowmen(1.0 / 60.0);
+            sim.air.advance_motes(1.0 / 60.0);
+            if let Some(plow) = &sim.plow {
+                seen.push((plow.position, matches!(plow.stage, Stage::Falling { .. })));
+            }
+            t += 1.0 / 60.0;
+        }
+        seen
+    }
+
     #[test]
     fn the_plow_clears_the_ground_and_leaves() {
         let mut sim = snowy();
         assert!(sim.send_plow(true, 1.0));
         assert!(!sim.send_plow(true, 1.0), "one at a time");
-        let mut seconds = 0.0;
-        while sim.plowing() && seconds < 20.0 {
-            sim.tend_plow(1.0 / 60.0);
-            sim.air.advance_motes(1.0 / 60.0);
-            seconds += 1.0 / 60.0;
-        }
+        run(&mut sim, 30.0);
         assert!(!sim.plowing(), "it drove off");
         let left: f32 = sim.layers[0].heights.iter().sum::<f32>() / sim.layers[0].count() as f32;
         assert!(left <= KEEP + 0.01, "{left}");
@@ -519,7 +523,7 @@ mod tests {
         assert!(sim.build_snowman(V2::new(400.0, y)));
         sim.send_plow(false, 1.0);
         let mut hopped = false;
-        for _ in 0..1200 {
+        for _ in 0..1800 {
             sim.tend_plow(1.0 / 60.0);
             sim.tend_snowmen(1.0 / 60.0);
             hopped |= sim.plow.as_ref().is_some_and(|plow| plow.hop > 0.0);
@@ -532,38 +536,54 @@ mod tests {
     }
 
     #[test]
-    fn its_sprites_fit() {
+    fn off_a_window_it_lands_on_the_ground_and_drives_away() {
+        use crate::geometry::Rect;
+        use std::collections::HashSet;
         let mut sim = snowy();
-        sim.send_plow(false, 1.0);
-        for _ in 0..90 {
-            sim.tend_plow(1.0 / 60.0);
+        let surface = super::super::WindowSurface {
+            id: 42,
+            frame: Rect { x: 300.0, y: 200.0, width: 300.0, height: 200.0 },
+            blockers: Vec::new(),
+            cover: Vec::new(),
+            corner_radius: 0.0,
+            corner_exponent: 2.0,
+        };
+        sim.update_windows(&[surface], 0.1, &HashSet::new(), &HashSet::new(), false);
+        let li = sim.plow_layer(42).unwrap();
+        for i in 0..sim.layers[li].count() {
+            sim.layers[li].set(i, 8.0);
         }
-        let mut buffer = vec![Sprite::default(); sim.sprite_count()];
-        assert!(sim.write_sprites(&mut buffer) <= buffer.len());
-        let mut own = vec![Sprite::default(); PLOW_SPRITES];
-        let drawn = sim.write_plow(&mut own);
-        assert!(drawn > 40, "{drawn}");
+        sim.layers[li].refresh_top();
+        // Only the window: the ground is bare.
+        for i in 0..sim.layers[0].count() {
+            sim.layers[0].set(i, 0.0);
+        }
+        sim.layers[0].refresh_top();
+        assert!(sim.send_plow(true, 1.0));
+        let seen = run(&mut sim, 30.0);
+        assert!(!sim.plowing(), "it left");
+        assert!(seen.iter().any(|(_, falling)| *falling), "it fell off the window");
+        // After the fall it was on the ground, not gone from the middle of the air.
+        let after: Vec<&(V2, bool)> = seen.iter().skip_while(|(_, falling)| !falling).skip_while(|(_, falling)| *falling).collect();
+        assert!(!after.is_empty(), "it carried on after landing");
+        assert!(after.iter().all(|(p, _)| p.y < 40.0), "on the ground");
+        let last = after.last().unwrap().0;
+        assert!(last.x < 0.0 || last.x > 800.0, "it drove off the screen: {last:?}");
+        let left: f32 = sim.layers[li].heights.iter().sum::<f32>() / sim.layers[li].count() as f32;
+        assert!(left < 2.0, "{left}");
     }
 
-    /// Writes the plow's sprites facing each way, with a heap on its blade: cargo test dump_plow -- --ignored
     #[test]
-    #[ignore]
-    fn dump_plow() {
-        let mut lines = Vec::new();
-        for (direction, tilt, berm) in [(1.0, 0.0, 0.0), (1.0, 0.0, 200.0), (-1.0, 0.0, 120.0), (1.0, -0.4, 0.0)] {
-            let mut out = Vec::new();
-            draw_plow(V2::ZERO, direction, tilt, 0.3, 1.0, berm, &mut out);
-            let sprites: Vec<String> = out
-                .iter()
-                .map(|s| {
-                    format!(
-                        "[{},{},{},{},{},{},{},{},{}]",
-                        s.position.x, s.position.y, s.size, s.alpha, s.soft, s.tint_amount, s.tint[0], s.tint[1], s.tint[2]
-                    )
-                })
-                .collect();
-            lines.push(format!("[{}]", sprites.join(",")));
+    fn it_shows_as_a_picture_and_a_glow() {
+        let mut sim = snowy();
+        sim.send_plow(false, 1.0);
+        for _ in 0..120 {
+            sim.tend_plow(1.0 / 60.0);
         }
-        std::fs::write("/tmp/plow.json", format!("[{}]", lines.join(","))).unwrap();
+        let pictures = sim.plow_pictures();
+        assert_eq!(pictures.len(), 1);
+        assert!(pictures[0].picture < PLOW_PICTURES.len());
+        let mut buffer = vec![Sprite::default(); sim.sprite_count()];
+        assert!(sim.write_sprites(&mut buffer) <= buffer.len());
     }
 }

@@ -27,7 +27,9 @@ use windows_numerics::Matrix3x2;
 
 use snowpuff_core::geometry::V2;
 use snowpuff_core::halloween::{PUMPKIN_ASPECT, PUMPKIN_CANDLE};
-use snowpuff_core::simulation::{BOUGH_SEGMENTS, COLUMN_WIDTH, PumpkinSprite, SnowSimulation, Sprite, TREE_HEIGHT, TreePiece, spark_pieces};
+use snowpuff_core::simulation::{
+    BOUGH_SEGMENTS, COLUMN_WIDTH, PLOW_PICTURES, PumpkinSprite, SnowSimulation, Sprite, TREE_HEIGHT, TreePiece, spark_pieces,
+};
 
 use crate::halloween::{self, SIGN_SCALE};
 use crate::log;
@@ -165,6 +167,20 @@ pub struct Ambient {
     pub hearth: ([f32; 4], [f32; 4]),
 }
 
+/// The snowplow's pictures, in `PLOW_PICTURES`' order (fork addition).
+const PLOW_PNGS: [&[u8]; PLOW_PICTURES.len()] = [
+    include_bytes!("../assets/plow/truck-0.png"),
+    include_bytes!("../assets/plow/truck-1.png"),
+    include_bytes!("../assets/plow/truck-2.png"),
+    include_bytes!("../assets/plow/truck-3.png"),
+    include_bytes!("../assets/plow/snowcat-0.png"),
+    include_bytes!("../assets/plow/snowcat-1.png"),
+    include_bytes!("../assets/plow/snowcat-2.png"),
+    include_bytes!("../assets/plow/snowcat-3.png"),
+];
+/// Pixels to a point in the snowplow's pictures.
+const PLOW_SCALE: f32 = 4.0;
+
 /// A sign's picture on the graphics card, and its size in points.
 type Picture = (ID3D11ShaderResourceView, [f32; 2]);
 
@@ -215,6 +231,8 @@ pub struct Gpu {
     pumpkin: ID3D11Buffer,
     /// Each caption's sign, made the first time a ghost holds it up; none if it couldn't be.
     signs: RefCell<HashMap<usize, Option<Picture>>>,
+    /// The snowplow's pictures, each made the first time it is drawn (fork addition).
+    plow_pictures: RefCell<HashMap<usize, Option<Picture>>>,
     /// The pumpkin's shell and its face, made the first time one is drawn; none if they couldn't be.
     pumpkin_pictures: OnceCell<Option<[ID3D11ShaderResourceView; 2]>>,
     pub adapter: String,
@@ -394,6 +412,7 @@ impl Gpu {
                 placement,
                 pumpkin,
                 signs: RefCell::new(HashMap::new()),
+                plow_pictures: RefCell::new(HashMap::new()),
                 pumpkin_pictures: OnceCell::new(),
                 adapter: String::from_utf16_lossy(&description.Description[..name_length]),
             })
@@ -424,6 +443,25 @@ impl Gpu {
 
     fn make_sign(&self, caption: usize) -> Result<Picture> {
         let picture = halloween::sign_picture(caption)?;
+        self.picture_texture(&picture, SIGN_SCALE)
+    }
+
+    /// The snowplow's picture `index` (fork addition), made the first time it is drawn.
+    fn plow_picture(&self, index: usize) -> Option<Picture> {
+        let mut pictures = self.plow_pictures.borrow_mut();
+        let picture = pictures.entry(index).or_insert_with(|| {
+            let made = PLOW_PNGS
+                .get(index)
+                .ok_or_else(Error::empty)
+                .and_then(|png| halloween::decode(png))
+                .and_then(|p| self.picture_texture(&p, PLOW_SCALE));
+            made.inspect_err(|error| log!("plow picture {index} failed: {error}")).ok()
+        });
+        picture.clone()
+    }
+
+    /// A picture on the graphics card, `scale` of its pixels to a point.
+    fn picture_texture(&self, picture: &halloween::Picture, scale: f32) -> Result<Picture> {
         let desc = D3D11_TEXTURE2D_DESC {
             Width: picture.width,
             Height: picture.height,
@@ -443,7 +481,7 @@ impl Gpu {
             self.device.CreateTexture2D(&desc, Some(&data), Some(&mut texture))?;
             self.device.CreateShaderResourceView(&texture.ok_or_else(Error::empty)?, None, Some(&mut view))?;
         }
-        Ok((view.ok_or_else(Error::empty)?, [picture.width as f32 / SIGN_SCALE, picture.height as f32 / SIGN_SCALE]))
+        Ok((view.ok_or_else(Error::empty)?, [picture.width as f32 / scale, picture.height as f32 / scale]))
     }
 
     fn pumpkin_pictures(&self) -> Option<&[ID3D11ShaderResourceView; 2]> {
@@ -796,6 +834,29 @@ impl Surface {
                     let Some((picture, size)) = gpu.sign(sign.caption) else { continue };
                     let placement =
                         Placement { anchor: [sign.anchor.x, sign.anchor.y], size, angle: sign.angle, ground: sign.ground, padding: [0.0; 2] };
+                    gpu.write(&gpu.placement, &placement)?;
+                    context.PSSetShaderResources(1, Some(&[Some(picture)]));
+                    context.Draw(4, 0);
+                }
+            }
+            // Fork addition: the snowplow's body, drawn as the signs are, mirrored by a negative width to face left.
+            let pictures = simulation.plow_pictures();
+            if !pictures.is_empty() {
+                gpu.write(&gpu.uniforms, &uniforms)?;
+                context.IASetInputLayout(None);
+                context.VSSetShader(&gpu.sign_vertex, None);
+                context.PSSetShader(&gpu.sign_fragment, None);
+                context.PSSetSamplers(0, Some(&[Some(gpu.sampler.clone())]));
+                for drawn in &pictures {
+                    let Some((picture, size)) = gpu.plow_picture(drawn.picture) else { continue };
+                    let width = size[0] * drawn.scale * if drawn.flipped { -1.0 } else { 1.0 };
+                    let placement = Placement {
+                        anchor: [drawn.anchor.x, drawn.anchor.y],
+                        size: [width, size[1] * drawn.scale],
+                        angle: drawn.angle,
+                        ground: -1.0e6,
+                        padding: [0.0; 2],
+                    };
                     gpu.write(&gpu.placement, &placement)?;
                     context.PSSetShaderResources(1, Some(&[Some(picture)]));
                     context.Draw(4, 0);
