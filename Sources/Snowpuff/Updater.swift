@@ -4,7 +4,8 @@ import CryptoKit
 /// Updates from GitHub releases: the latest release's `Snowpuff.zip` is downloaded, checked against the SHA-256
 /// GitHub reports for it, unpacked, checked again as an app, put in place of this one and opened.
 final class Updater {
-    static let repository = "ehroz1/Snowpuff"
+    // The fork updates from its own releases, never from upstream's.
+    static let repository = "jheka227-pixel/Snowpuff"
     static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
     private static let asset = "Snowpuff.zip"
     /// How often a running Snowpuff looks for a new version.

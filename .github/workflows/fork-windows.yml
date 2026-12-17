@@ -1,5 +1,6 @@
-# The fork's own Windows build: every push to main builds Snowpuff-Setup.exe and publishes it as a release of this
-# repository, which the app then updates from (SNOWPUFF_REPOSITORY), so it never falls back to upstream's builds.
+# The fork's own builds: every push to main builds Snowpuff-Setup.exe for Windows and Snowpuff.dmg (with Snowpuff.zip
+# for the updater) for the Mac, and publishes them as a release of this repository, which the apps then update from,
+# so they never fall back to upstream's builds.
 name: Windows build (fork)
 
 on:
@@ -15,7 +16,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -39,12 +40,51 @@ jobs:
           cp target/release/Snowpuff-Setup.exe ../dist/
       - uses: actions/upload-artifact@v4
         with:
-          name: Snowpuff-Setup
+          name: windows
           path: dist/Snowpuff-Setup.exe
+
+  mac:
+    # The newest Xcode: older ones give up type-checking some of the snow's longer expressions.
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        run: |
+          version=1.4.$((100 + ${{ github.run_number }}))
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" Resources/Info.plist
+      - name: Rust for both Mac architectures
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Build
+        run: ./build.sh
+      - name: Disk image and update archive
+        run: |
+          mkdir -p dist
+          ditto -c -k --keepParent build/Snowpuff.app dist/Snowpuff.zip
+          stage=$(mktemp -d)
+          ditto build/Snowpuff.app "$stage/Snowpuff.app"
+          ln -s /Applications "$stage/Applications"
+          hdiutil create -quiet -volname Snowpuff -srcfolder "$stage" -format UDZO -ov dist/Snowpuff.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/*
+
+  publish:
+    needs: [windows, mac]
+    # Windows' build goes out even if the Mac's failed.
+    if: ${{ always() && needs.windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" dist/Snowpuff-Setup.exe --target "$GITHUB_SHA" \
-            --title "Snowpuff $VERSION (cu oameni de zăpadă)" \
-            --notes "Build automat din fork: oameni de zăpadă (Ctrl+click pe zăpadă), mărimea lor și limba română."
+          version=1.4.$((100 + ${{ github.run_number }}))
+          gh release create "v$version" dist/* --repo "${{ github.repository }}" --target "$GITHUB_SHA" \
+            --title "Snowpuff $version (fork)" \
+            --notes "Build automat din fork. Windows: Snowpuff-Setup.exe. Mac: Snowpuff.dmg."
