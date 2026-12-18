@@ -191,6 +191,8 @@ const PLOW_PNGS: [&[u8]; PLOW_PICTURES.len()] = [
     include_bytes!("../assets/plow/crack-0.png"),
     include_bytes!("../assets/plow/crack-1.png"),
     include_bytes!("../assets/plow/crack-2.png"),
+    include_bytes!("../assets/plow/frost-0.png"),
+    include_bytes!("../assets/plow/frost-1.png"),
 ];
 /// Pixels to a point in the snowplow's pictures.
 const PLOW_SCALE: f32 = 4.0;
