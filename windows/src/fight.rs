@@ -90,7 +90,7 @@ pub fn go_on(opening: &Opening, room: &mut Room) -> bool {
 }
 
 /// Hands what the network said happened to the room. Returns the throws others made that counted, `from` and `at`.
-pub fn listen(room: &mut Room, now: f64) -> Vec<(String, String)> {
+pub fn listen(room: &mut Room, now: f64) -> Vec<(String, String, snowpuff_core::snowman::battle::Kind)> {
     let mut thrown = Vec::new();
     while let Some(event) = play::next() {
         let heard = match event {

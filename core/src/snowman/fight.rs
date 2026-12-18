@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 
+use super::battle::Kind;
 use super::bot::{Bot, Whim};
 use super::ground::Ground;
 use super::room::Room;
@@ -44,6 +45,9 @@ pub struct Part {
     pub cut: [f32; 4],
 }
 
+/// The hats a snowman in the fight may wear (fork addition), each in its own colour.
+pub const HATS: usize = 6;
+
 /// One snowman as drawn: his parts back to front, how near he is, how near between the picture's farthest and nearest,
 /// and the light he stands in. In front of the whole picture, as on the strip along the bottom, `near` is above one.
 #[derive(Clone, Debug)]
@@ -58,6 +62,8 @@ pub struct Drawing {
     pub label: Option<(String, i32)>,
     /// Where his label goes, just over his hat, in the display's points.
     pub head: [f32; 2],
+    /// Fork: which of the hats he wears, so each friend can be told apart: 0 the red one.
+    pub hat: usize,
 }
 
 struct Figure {
@@ -68,6 +74,8 @@ struct Figure {
     /// is seen to land.
     hearts: u32,
     move_owed: Option<f64>,
+    /// Fork: which hat he wears.
+    hat: usize,
 }
 
 impl Figure {
@@ -82,7 +90,7 @@ impl Figure {
 /// What a snowball in the air was thrown at, to tell when it comes down.
 enum Aim {
     /// By this player from in front of the screen, at a point as near as `near`, `size` across there.
-    Player { near: f32, size: f32 },
+    Player { near: f32, size: f32, kind: Kind },
     /// By one friend's snowman at another's, across the picture.
     Friend { target: String },
 }
@@ -109,7 +117,7 @@ impl Fight {
     pub fn new(ground: Ground, now: f64, seed: u64) -> Option<Fight> {
         let bot = Bot::new(ground.clone(), now, true, seed)?;
         let mut figures = HashMap::new();
-        figures.insert(BOT.to_string(), Figure { bot, name: None, hearts: super::room::HEARTS, move_owed: None });
+        figures.insert(BOT.to_string(), Figure { bot, name: None, hearts: super::room::HEARTS, move_owed: None, hat: 0 });
         Some(Fight {
             ground,
             figures,
@@ -153,8 +161,14 @@ impl Fight {
                     self.bot_lives = BOT_HITS;
                     self.bot_back_at = None;
                 }
-                self.figures.insert(id, Figure { bot, name, hearts: room.hearts(""), move_owed: None });
+                self.figures.insert(id, Figure { bot, name, hearts: room.hearts(""), move_owed: None, hat: 0 });
             }
+        }
+        // Fork: each player a hat of his own, the same on every screen: by his place among everyone's ids.
+        let mut everyone: Vec<&str> = room.me().into_iter().chain(room.players.iter().map(|player| player.id.as_str())).collect();
+        everyone.sort_unstable();
+        for (id, figure) in self.figures.iter_mut() {
+            figure.hat = everyone.iter().position(|known| known == id).map_or(0, |index| index % HATS);
         }
         for (id, figure) in self.figures.iter_mut().filter(|(id, _)| id.as_str() != BOT) {
             Self::note_hearts(figure, room, id, now);
@@ -243,7 +257,7 @@ impl Fight {
             let Some(aim) = self.aims.remove(&arrival.token) else { continue };
             let at = arrival.at + offset;
             let hit = match aim {
-                Aim::Player { near, size } => self.land(at, near, size, now, simulation, offset, room),
+                Aim::Player { near, size, kind } => self.land(at, near, size, kind, now, simulation, offset, room),
                 Aim::Friend { target } => match self.figures.get_mut(&target) {
                     Some(struck) => {
                         struck.bot.hit(at, now);
@@ -261,7 +275,7 @@ impl Fight {
         moved
     }
 
-    /// The friends this player hit since this was last asked, for the room to be told.
+    /// What to tell the room of this player's hits since this was last asked: the hits, and what they earned.
     pub fn take_hits(&mut self) -> Vec<String> {
         std::mem::take(&mut self.hits)
     }
@@ -269,16 +283,17 @@ impl Fight {
     /// A snowball thrown by this player came down at `at`: it hits a snowman still there and about as near. A hit on a
     /// friend counts only in a round still going, both standing; one that doesn't bursts on by.
     #[allow(clippy::too_many_arguments)]
-    fn land(&mut self, at: V2, near: f32, size: f32, now: f64, simulation: &mut SnowSimulation, offset: V2, room: &mut Room) -> bool {
+    fn land(&mut self, at: V2, near: f32, size: f32, kind: Kind, now: f64, simulation: &mut SnowSimulation, offset: V2, room: &mut Room) -> bool {
         let Some((id, figure)) = self.figures.iter_mut().find(|(_, figure)| figure.bot.contains(at) && (figure.bot.near() - near).abs() < 0.08)
         else {
             return false;
         };
         if id != BOT {
-            if !room.hit(id, now) {
+            let told = room.strike(id, kind, now);
+            if told.is_empty() {
                 return false;
             }
-            self.hits.push(id.clone());
+            self.hits.extend(told);
             figure.bot.hit(at, now);
             simulation.puff_at(at - offset, figure.bot.near(), size * 1.4);
             Self::note_hearts(figure, room, id, now);
@@ -319,6 +334,23 @@ impl Fight {
     /// `screen_width` points across; it hits a snowman still there when it comes down. The first throw after a rest goes
     /// where it is aimed; the faster they follow, the farther they stray.
     pub fn throw_ball(&mut self, point: V2, near: f32, now: f64, simulation: &mut SnowSimulation, offset: V2) {
+        self.throw_kind(point, near, now, simulation, offset, Kind::Ball);
+    }
+
+    /// Throws a snowball of `kind` (fork addition): a super one bigger and tinted, and a shot three of them, fanned out.
+    pub fn throw_kind(&mut self, point: V2, near: f32, now: f64, simulation: &mut SnowSimulation, offset: V2, kind: Kind) {
+        if kind == Kind::Shot {
+            let spread = self.ground.height(near.max(self.ground.far)) * 0.35;
+            for dx in [-1.0, 0.0, 1.0] {
+                let aimed = point + V2::new(dx * spread, dx.abs() * spread * 0.2);
+                self.throw_one(aimed, self.aim_near(aimed, near), now, simulation, offset, kind);
+            }
+        } else {
+            self.throw_one(point, near, now, simulation, offset, kind);
+        }
+    }
+
+    fn throw_one(&mut self, point: V2, near: f32, now: f64, simulation: &mut SnowSimulation, offset: V2, kind: Kind) {
         let size = self.ground.height(near.max(self.ground.far)) * 0.1;
         let width = self.ground.screen.x;
         let start = V2::new(width * 0.5 + (point.x - width * 0.5) * 0.35, -30.0);
@@ -332,8 +364,11 @@ impl Fight {
         let spread = (-2.0 * u.ln()).sqrt() * stray;
         let angle = 2.0 * std::f32::consts::PI * v;
         let landing = point + V2::new(angle.cos() * 0.3, angle.sin() * 0.25) * (spread * size * 10.0);
-        let token = simulation.throw_into_picture(start - offset, landing - offset, near, size, 46.0, None);
-        self.aims.insert(token, Aim::Player { near, size });
+        let token = simulation.throw_into_picture(start - offset, landing - offset, near, size * kind.size(), 46.0 * kind.size(), None);
+        if let Some(tint) = kind.tint() {
+            simulation.tint_ball(token, tint);
+        }
+        self.aims.insert(token, Aim::Player { near, size, kind });
     }
 
     /// The snowmen as they are to be drawn, a friend's with his name and what is left of him in `room`.
@@ -342,6 +377,7 @@ impl Fight {
             .iter()
             .map(|(id, figure)| {
                 let mut drawn = drawing(&figure.bot);
+                drawn.hat = figure.hat;
                 drawn.label = figure.name.as_ref().filter(|_| !room.is_out(id)).map(|name| (name.clone(), room.lives(id)));
                 drawn
             })
@@ -396,5 +432,6 @@ fn drawing(bot: &Bot) -> Drawing {
         reach: bot.reach(),
         label: None,
         head: [bot.foot.x, bot.foot.y + bot.height() * 1.02 + 9.0],
+        hat: 0,
     }
 }

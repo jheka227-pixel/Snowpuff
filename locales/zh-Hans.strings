@@ -137,3 +137,29 @@
 "sp.plow.now" = "立即派出扫雪车（Ctrl+Alt+P）";
 "sp.snowmen.mac" = "堆雪人（⌘-点击积雪）";
 "sp.plow.now.mac" = "立即派出扫雪车（⌃⌥P）";
+
+/* Fork: the battle's super snowballs, streaks and gifts. */
+"battle.ball" = "雪球";
+"battle.ice" = "冰球";
+"battle.shot" = "霰弹";
+"battle.avalanche" = "雪崩";
+"battle.firstblood" = "首次命中！护盾";
+"battle.revenge" = "复仇！+1 生命";
+"battle.double" = "双杀！";
+"battle.triple" = "三连！火焰手套";
+"battle.blizzard" = "暴风雪！5 连击";
+"battle.unstoppable" = "势不可挡！";
+"battle.struck" = "%@ 用超级雪球击中了你！";
+"battle.their.double" = "%@：双连击";
+"battle.their.triple" = "%@：三连击！";
+"battle.their.blizzard" = "%@：暴风雪！";
+"battle.their.unstoppable" = "%@ 势不可挡！";
+"battle.gift.heal" = "魔法礼物：+3 生命";
+"battle.gift.shield" = "魔法礼物：护盾";
+"battle.gift.charge" = "魔法礼物：超级雪球";
+"battle.shield" = "护盾";
+"battle.mittens" = "火焰手套";
+"battle.hint" = "Shift+Ctrl 点击：超级雪球";
+"battle.hint.mac" = "⇧⌘ 点击：超级雪球";
+"battle.gift.hint" = "魔法礼物掉下来了！Ctrl 点击打开";
+"battle.gift.hint.mac" = "魔法礼物掉下来了！⌘ 点击打开";

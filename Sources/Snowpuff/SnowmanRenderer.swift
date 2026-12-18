@@ -32,12 +32,14 @@ final class SnowmanRenderer {
     private let device: MTLDevice
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
-    private let textures: (body: MTLTexture, arm: MTLTexture, hat: MTLTexture)
+    private let textures: (body: MTLTexture, arm: MTLTexture, hats: [MTLTexture])
+    /// Fork: which of the hats he wears.
+    var hat = 0
     private let drawables: DrawableLayer
     var layer: CAMetalLayer { drawables.layer }
 
     /// What every snowman is drawn with, made once for each GPU.
-    private static var made: [UInt64: (pipeline: MTLRenderPipelineState, textures: (MTLTexture, MTLTexture, MTLTexture))] = [:]
+    private static var made: [UInt64: (pipeline: MTLRenderPipelineState, textures: (MTLTexture, MTLTexture, [MTLTexture]))] = [:]
 
     init?(device: MTLDevice) {
         guard let queue = device.makeCommandQueue() else { return nil }
@@ -63,7 +65,7 @@ final class SnowmanRenderer {
         drawables = DrawableLayer(layer)
     }
 
-    private static func make(device: MTLDevice, queue: MTLCommandQueue) -> (pipeline: MTLRenderPipelineState, textures: (MTLTexture, MTLTexture, MTLTexture))? {
+    private static func make(device: MTLDevice, queue: MTLCommandQueue) -> (pipeline: MTLRenderPipelineState, textures: (MTLTexture, MTLTexture, [MTLTexture]))? {
         guard let library = try? device.makeLibrary(source: snowmanShaderSource, options: nil),
               let parts = SnowmanArt.parts() else { return nil }
         let descriptor = MTLRenderPipelineDescriptor()
@@ -90,12 +92,16 @@ final class SnowmanRenderer {
             return texture
         }
         guard let body = texture(parts.body.image), let arm = texture(parts.arm.image), let hat = texture(parts.hat.image) else { return nil }
+        var hats = [hat]
+        for index in 1..<SnowmanArt.hatColors.count {
+            if let part = SnowmanArt.hat(index), let made = texture(part.image) { hats.append(made) }
+        }
         if let commandBuffer = queue.makeCommandBuffer(), let blit = commandBuffer.makeBlitCommandEncoder() {
-            for texture in [body, arm, hat] { blit.generateMipmaps(for: texture) }
+            for texture in [body, arm] + hats { blit.generateMipmaps(for: texture) }
             blit.endEncoding()
             commandBuffer.commit()
         }
-        return (pipeline, (body, arm, hat))
+        return (pipeline, (body, arm, hats))
     }
 
     /// Draws `bot` over the picture whose relief is `relief`, on a screen `screen` points across, at `scale` pixels a
@@ -155,7 +161,7 @@ final class SnowmanRenderer {
             order.append((placements.body, SnowmanArt.bodyRect, SnowmanArt.bodyRect, textures.body, .zero))
             if !armBehind { order.append((placements.arm, SnowmanArt.armRect, SnowmanArt.armRect, textures.arm, .zero)) }
         }
-        order.append((placements.hat, SnowmanArt.hatRect, SnowmanArt.hatRect, textures.hat, .zero))
+        order.append((placements.hat, SnowmanArt.hatRect, SnowmanArt.hatRect, textures.hats[hat % textures.hats.count], .zero))
         for (placement, rect, whole, texture, cut) in order where placement.alpha > 0.001 {
             let m = placement.matrix
             var part = Part(rect: rect, matrix: SIMD4<Float>(lowHalf: m.columns.0, highHalf: m.columns.1), offset: placement.offset, alpha: placement.alpha,

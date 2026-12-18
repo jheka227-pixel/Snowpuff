@@ -550,6 +550,11 @@ impl Screen {
     /// A Ctrl-click at `point` in physical pixels on the shared desktop: a snowball into the picture there, if it is on
     /// this display and a fight is on. Returns whether it was taken.
     pub fn click_picture(&mut self, point: (i32, i32), now: f64) -> bool {
+        self.click_picture_kind(point, now, snowpuff_core::snowman::battle::Kind::Ball)
+    }
+
+    /// A snowball of `kind` into the picture at `point` (fork addition: the super ones).
+    pub fn click_picture_kind(&mut self, point: (i32, i32), now: f64, kind: snowpuff_core::snowman::battle::Kind) -> bool {
         let bounds = self.monitor.bounds;
         if point.0 < bounds.left || point.0 >= bounds.right || point.1 < bounds.top || point.1 >= bounds.bottom {
             return false;
@@ -557,7 +562,7 @@ impl Screen {
         let at = RECT { left: point.0, top: point.1, right: point.0, bottom: point.1 };
         let place = dip_rect(&self.monitor, &at);
         match &mut self.picture {
-            Some(picture) => picture.click([place[0], place[1]], &mut self.simulation, now),
+            Some(picture) => picture.click_kind([place[0], place[1]], &mut self.simulation, now, kind),
             None => false,
         }
     }
@@ -718,6 +723,44 @@ impl Screen {
             return Vec::new();
         }
         self.physical_rects(self.simulation.sausage_spots())
+    }
+
+    /// Where this display's magic gift lies, in physical pixels (fork addition).
+    pub fn gift_zones(&self) -> Vec<RECT> {
+        if self.hidden() {
+            return Vec::new();
+        }
+        self.physical_rects(self.simulation.gift_spot().into_iter().collect())
+    }
+
+    /// A magic gift floats down here (fork addition).
+    pub fn drop_gift(&mut self) {
+        self.simulation.drop_gift();
+        self.next_due = 0;
+    }
+
+    pub fn has_gift(&self) -> bool {
+        self.simulation.has_gift()
+    }
+
+    /// A friend's avalanche buries this display in snow (fork addition).
+    pub fn avalanche(&mut self) {
+        self.simulation.avalanche();
+        self.next_due = 0;
+    }
+
+    /// A Ctrl-click at `point` on a magic gift opens it. Returns whether there was one.
+    pub fn open_gift(&mut self, point: (i32, i32)) -> bool {
+        let bounds = self.monitor.bounds;
+        if point.0 < bounds.left || point.0 >= bounds.right || point.1 < bounds.top || point.1 >= bounds.bottom {
+            return false;
+        }
+        let at = self.local(point.0 as f32, point.1 as f32);
+        let opened = self.simulation.open_gift_at(at);
+        if opened {
+            self.next_due = 0;
+        }
+        opened
     }
 
     /// A prank sausage from player `from` flies in from his snowman in the wallpaper, or from a side.

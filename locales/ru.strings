@@ -137,3 +137,29 @@
 "sp.plow.now" = "Отправить снегоуборщик (Ctrl+Alt+P)";
 "sp.snowmen.mac" = "Лепить снеговиков (⌘-клик по снегу)";
 "sp.plow.now.mac" = "Отправить снегоуборщик (⌃⌥P)";
+
+/* Fork: the battle's super snowballs, streaks and gifts. */
+"battle.ball" = "Снежок";
+"battle.ice" = "Ледяной шар";
+"battle.shot" = "Дробовик";
+"battle.avalanche" = "Лавина";
+"battle.firstblood" = "Первый удар! Щит";
+"battle.revenge" = "Месть! +1 жизнь";
+"battle.double" = "Двойное попадание!";
+"battle.triple" = "Тройное! Огненные варежки";
+"battle.blizzard" = "Метель! 5 подряд";
+"battle.unstoppable" = "Неудержим!";
+"battle.struck" = "%@ попал в тебя суперснежком!";
+"battle.their.double" = "%@: двойное попадание";
+"battle.their.triple" = "%@: тройное!";
+"battle.their.blizzard" = "%@: метель!";
+"battle.their.unstoppable" = "%@ неудержим!";
+"battle.gift.heal" = "Волшебный подарок: +3 жизни";
+"battle.gift.shield" = "Волшебный подарок: щит";
+"battle.gift.charge" = "Волшебный подарок: суперснежок";
+"battle.shield" = "Щит";
+"battle.mittens" = "Огненные варежки";
+"battle.hint" = "Shift+Ctrl-клик: суперснежок";
+"battle.hint.mac" = "⇧⌘-клик: суперснежок";
+"battle.gift.hint" = "Упал волшебный подарок! Ctrl-клик по нему";
+"battle.gift.hint.mac" = "Упал волшебный подарок! ⌘-клик по нему";

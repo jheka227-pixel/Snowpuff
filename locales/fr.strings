@@ -137,3 +137,29 @@
 "sp.plow.now" = "Envoyer le chasse-neige (Ctrl+Alt+P)";
 "sp.snowmen.mac" = "Bonshommes de neige (⌘-clic sur la neige)";
 "sp.plow.now.mac" = "Envoyer le chasse-neige (⌃⌥P)";
+
+/* Fork: the battle's super snowballs, streaks and gifts. */
+"battle.ball" = "Boule de neige";
+"battle.ice" = "Boule de glace";
+"battle.shot" = "Fusil à plombs";
+"battle.avalanche" = "Avalanche";
+"battle.firstblood" = "Premier coup ! Bouclier";
+"battle.revenge" = "Vengeance ! +1 vie";
+"battle.double" = "Doublé !";
+"battle.triple" = "Triplé ! Moufles de feu";
+"battle.blizzard" = "Blizzard ! 5 d’affilée";
+"battle.unstoppable" = "Inarrêtable !";
+"battle.struck" = "%@ t’a eu avec une super boule !";
+"battle.their.double" = "%@ : doublé";
+"battle.their.triple" = "%@ : triplé !";
+"battle.their.blizzard" = "%@ : blizzard !";
+"battle.their.unstoppable" = "%@ est inarrêtable !";
+"battle.gift.heal" = "Cadeau magique : +3 vies";
+"battle.gift.shield" = "Cadeau magique : bouclier";
+"battle.gift.charge" = "Cadeau magique : super boule";
+"battle.shield" = "Bouclier";
+"battle.mittens" = "Moufles de feu";
+"battle.hint" = "Maj+Ctrl-clic : super boule";
+"battle.hint.mac" = "⇧⌘-clic : super boule";
+"battle.gift.hint" = "Un cadeau magique ! Ctrl-clic dessus";
+"battle.gift.hint.mac" = "Un cadeau magique ! ⌘-clic dessus";

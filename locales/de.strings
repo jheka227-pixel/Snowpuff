@@ -137,3 +137,29 @@
 "sp.plow.now" = "Pflug jetzt losschicken (Strg+Alt+P)";
 "sp.snowmen.mac" = "Schneemänner bauen (⌘-Klick auf Schnee)";
 "sp.plow.now.mac" = "Pflug jetzt losschicken (⌃⌥P)";
+
+/* Fork: the battle's super snowballs, streaks and gifts. */
+"battle.ball" = "Schneeball";
+"battle.ice" = "Eisball";
+"battle.shot" = "Schrotflinte";
+"battle.avalanche" = "Lawine";
+"battle.firstblood" = "Erster Treffer! Schild";
+"battle.revenge" = "Rache! +1 Leben";
+"battle.double" = "Doppeltreffer!";
+"battle.triple" = "Dreifach! Feuerhandschuhe";
+"battle.blizzard" = "Schneesturm! 5 in Folge";
+"battle.unstoppable" = "Unaufhaltsam!";
+"battle.struck" = "%@ hat dich mit einem Superschneeball erwischt!";
+"battle.their.double" = "%@: Doppeltreffer";
+"battle.their.triple" = "%@: dreifach!";
+"battle.their.blizzard" = "%@: Schneesturm!";
+"battle.their.unstoppable" = "%@ ist unaufhaltsam!";
+"battle.gift.heal" = "Zaubergeschenk: +3 Leben";
+"battle.gift.shield" = "Zaubergeschenk: Schild";
+"battle.gift.charge" = "Zaubergeschenk: Superschneeball";
+"battle.shield" = "Schild";
+"battle.mittens" = "Feuerhandschuhe";
+"battle.hint" = "Umschalt+Strg-Klick: Superschneeball";
+"battle.hint.mac" = "⇧⌘-Klick: Superschneeball";
+"battle.gift.hint" = "Ein Zaubergeschenk! Strg-Klick darauf";
+"battle.gift.hint.mac" = "Ein Zaubergeschenk! ⌘-Klick darauf";

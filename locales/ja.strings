@@ -137,3 +137,29 @@
 "sp.plow.now" = "今すぐ除雪車を出す（Ctrl+Alt+P）";
 "sp.snowmen.mac" = "雪だるまを作る（雪を⌘-クリック）";
 "sp.plow.now.mac" = "今すぐ除雪車を出す（⌃⌥P）";
+
+/* Fork: the battle's super snowballs, streaks and gifts. */
+"battle.ball" = "雪玉";
+"battle.ice" = "氷の玉";
+"battle.shot" = "散弾";
+"battle.avalanche" = "雪崩";
+"battle.firstblood" = "先制！シールド";
+"battle.revenge" = "リベンジ！ライフ+1";
+"battle.double" = "ダブルヒット！";
+"battle.triple" = "トリプル！炎の手袋";
+"battle.blizzard" = "吹雪！5連続";
+"battle.unstoppable" = "止められない！";
+"battle.struck" = "%@のスーパー雪玉が命中！";
+"battle.their.double" = "%@：ダブルヒット";
+"battle.their.triple" = "%@：トリプル！";
+"battle.their.blizzard" = "%@：吹雪！";
+"battle.their.unstoppable" = "%@は止められない！";
+"battle.gift.heal" = "魔法の贈り物：ライフ+3";
+"battle.gift.shield" = "魔法の贈り物：シールド";
+"battle.gift.charge" = "魔法の贈り物：スーパー雪玉";
+"battle.shield" = "シールド";
+"battle.mittens" = "炎の手袋";
+"battle.hint" = "Shift+Ctrlクリック：スーパー雪玉";
+"battle.hint.mac" = "⇧⌘クリック：スーパー雪玉";
+"battle.gift.hint" = "魔法の贈り物！Ctrlクリックで開ける";
+"battle.gift.hint.mac" = "魔法の贈り物！⌘クリックで開ける";

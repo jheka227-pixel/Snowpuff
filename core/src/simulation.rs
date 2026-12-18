@@ -10,6 +10,7 @@ use crate::layer::{Blend, SnowLayer};
 mod fight;
 mod fireworks;
 mod ghosts;
+mod gift;
 mod neighbours;
 mod picture;
 mod plow;
@@ -561,6 +562,7 @@ pub struct SnowSimulation {
     plow: Option<plow::Plow>,
     /// Sausages a friend sent in the snowball fight (fork addition).
     sausages: Vec<sausage::Sausage>,
+    gift: Option<gift::Gift>,
 }
 
 /// Where the New Year's tree stands, its trunk this far from the left edge of the screen.
@@ -619,6 +621,7 @@ impl SnowSimulation {
             snowmen: snowmen::Snowmen::default(),
             plow: None,
             sausages: Vec::new(),
+            gift: None,
             air: Air {
                 flakes: Vec::new(),
                 grains: Vec::new(),
@@ -918,6 +921,7 @@ impl SnowSimulation {
         self.tend_snowmen(dt);
         self.tend_plow(dt);
         self.tend_sausages(dt, cursor);
+        self.tend_gift(dt);
         self.tend_picture(dt);
         self.tend_leaves(dt);
         if self.next_mode.is_some()
@@ -954,6 +958,7 @@ impl SnowSimulation {
             || self.fight.sprite_count() > 0
             || self.plow.is_some()
             || self.sausages_lively()
+            || self.gift_lively()
             || self.fireworks.as_ref().is_some_and(|fireworks| !fireworks.is_empty());
         // The steady trickle off window corners is a few tiny grains at a time; they read fine at the calm rate.
         let flying = air.grains.len() > 24 || air.clock < self.scattered_until || air.slide_wind.abs() > 20.0;

@@ -252,6 +252,8 @@ private struct PictureBall {
     /// Thrown from in front of the screen, rather than by someone in the picture: on its way into the picture it
     /// passes where the windows stand.
     let fromScreen: Bool
+    /// Fork: a super snowball's colour.
+    var tint: SIMD3<Float>? = nil
     var age: Float = 0
     /// Gone past where the windows stand, into the picture: behind them from then on.
     var crossed = false
@@ -710,6 +712,7 @@ final class SnowSimulation {
     fileprivate var snowmen: [ForkSnowman] = []
     fileprivate var plow: ForkPlow?
     fileprivate var sausages: [ForkSausage] = []
+    fileprivate var gift: ForkGift?
     /// The modes waiting for the gust to clear the screen, so one kind never turns into the other in sight.
     private var nextMode: [Mode]?
     private var switchedAt: Double = 0
@@ -1070,6 +1073,12 @@ final class SnowSimulation {
             // Once in the picture, it is behind the windows.
             if ball.crossed || !ball.fromScreen, covered(position) { continue }
             buffer[count] = Sprite(position: position, size: size, alpha: 1, soft: 0.14)
+            if let tint = ball.tint {
+                buffer[count].tintAmount = 0.75
+                buffer[count].tintRed = tint.x
+                buffer[count].tintGreen = tint.y
+                buffer[count].tintBlue = tint.z
+            }
             buffer[count].scene = scene
             buffer[count].sceneLight = 1 - ball.flown
             count += 1
@@ -2992,7 +3001,7 @@ final class SnowSimulation {
     /// it is `size` across when it gets there. `landed` is told where it came down and says whether it hit something;
     /// if not, it bursts on whatever is there.
     func throwIntoPicture(from start: SIMD2<Float>, to point: SIMD2<Float>, near: Float, size: Float, startSize: Float = 46, from origin: Float? = nil,
-                          landed: @escaping (SIMD2<Float>) -> Bool) {
+                          tint: SIMD3<Float>? = nil, landed: @escaping (SIMD2<Float>) -> Bool) {
         // The farther it has to go, the longer it flies: from in front of the screen by how far off it lands, from one
         // in the picture to another by how far apart in depth they are and across the screen.
         let far = farness(near)
@@ -3004,7 +3013,7 @@ final class SnowSimulation {
         } else {
             flight = 0.45 + 1.4 * pow(far, 1.2)
         }
-        pictureBalls.append(PictureBall(from: start, to: point, near: near, start: startSize, end: size, duration: flight, landed: landed, fromScreen: origin == nil))
+        pictureBalls.append(PictureBall(from: start, to: point, near: near, start: startSize, end: size, duration: flight, landed: landed, fromScreen: origin == nil, tint: tint))
         stirred()
     }
 
@@ -4694,7 +4703,7 @@ struct PictureSprite {
 /// The pictures in the app's resources, as PNGs drawn four pixels to a point.
 let forkPictureNames = ["truck-0", "truck-1", "truck-2", "truck-3", "snowcat-0", "snowcat-1", "snowcat-2", "snowcat-3", "sausage-base",
                         "snowman-1", "snowman-2", "snowman-3", "snowman-4-0", "snowman-4-1", "snowman-4-2", "snowman-4-3", "snowman-4-4",
-                        "snowman-4-5"]
+                        "snowman-4-5", "gift"]
 /// Where the snowmen's pictures start: one, two and three balls, then dressed in each of six outfits.
 private let snowmanFirstPicture = 9
 
@@ -5275,6 +5284,12 @@ extension SnowSimulation {
         var pictures = snowmanPictures
         // The disc lies flat on the glass, whichever way the sausage leans: its picture's bottom is under its middle.
         pictures += sausages.map { PictureSprite(picture: 8, anchor: $0.position - SIMD2(0, SausageRules.disc / 2), angle: 0, flipped: false) }
+        if let gift {
+            // Falling it sways; on the drift it bobs a little, as if breathing magic.
+            let angle = gift.landed ? sin(gift.sinceLanded * 3) * 0.04 : cos(gift.age * 1.7) * 0.25
+            let bob: Float = gift.landed ? 1 + abs(sin(gift.sinceLanded * 3)) * 0.04 : 1
+            pictures.append(PictureSprite(picture: 18, anchor: gift.position, angle: angle, flipped: false, scale: bob))
+        }
         if let plow, plow.shown {
             let u = PlowRules.unit
             let frame = Int(plow.rolled / 4) % 4
@@ -5571,7 +5586,84 @@ extension SnowSimulation {
         tendSnowmen(dt: dt)
         tendPlow(dt: dt)
         tendSausages(dt: dt, cursor: cursor)
+        tendGift(dt: dt)
     }
 
-    fileprivate var forkBusy: Bool { plow != nil || sausagesLively }
+    fileprivate var forkBusy: Bool { plow != nil || sausagesLively || gift.map { !$0.landed || $0.sinceLanded < 1 } ?? false }
+}
+
+// MARK: Magic gift and avalanche (fork addition, as core/src/simulation/gift.rs)
+
+fileprivate struct ForkGift {
+    var position: SIMD2<Float>
+    var landed = false
+    var age: Float = 0
+    var sinceLanded: Float = 0
+}
+
+private enum GiftRules {
+    static let size: Float = 44
+    static let waits: Float = 25
+    static let fall: Float = 150
+}
+
+extension SnowSimulation {
+    /// A gift floats down onto the drift at a random spot.
+    func dropGift() {
+        gift = ForkGift(position: SIMD2(random.range(width * 0.15, width * 0.85), height + GiftRules.size))
+        stirred()
+    }
+
+    var hasGift: Bool { gift != nil }
+
+    func clearGift() { gift = nil }
+
+    /// Opens the gift if `point` is on it: it bursts in sparkles. Returns whether it was there.
+    func openGift(at point: SIMD2<Float>) -> Bool {
+        guard let gift else { return false }
+        let half = GiftRules.size / 2 + 8
+        let p = gift.position
+        guard point.x >= p.x - half, point.x <= p.x + half, point.y >= p.y - 8, point.y <= p.y + GiftRules.size + 8 else { return false }
+        self.gift = nil
+        let middle = p + SIMD2(0, GiftRules.size / 2)
+        let colors: [SIMD3<Float>] = [SIMD3(1, 0.85, 0.3), SIMD3(0.95, 0.35, 0.45), SIMD3(0.55, 0.85, 1), SIMD3(1, 1, 1)]
+        var pieces: [ScatterPiece] = []
+        for k in 0..<60 {
+            let angle = Float(k) * 0.618 * 2 * .pi
+            let speed = 60 + Float(k % 7) * 25
+            pieces.append(ScatterPiece(position: middle, velocity: SIMD2(cos(angle) * speed, abs(sin(angle)) * speed + 40), color: colors[k % colors.count]))
+        }
+        scatter(pieces)
+        return true
+    }
+
+    /// An avalanche: a heavy heap of snow tumbles down from the top of the screen and piles up on the drifts.
+    func avalanche() {
+        let count = min(max(Int(width / 2), 400), 1600)
+        var pieces: [ScatterPiece] = []
+        pieces.reserveCapacity(count)
+        for _ in 0..<count {
+            let x = random.range(0, width), y = height + random.range(0, height * 0.35)
+            pieces.append(ScatterPiece(position: SIMD2(x, y), velocity: SIMD2(random.range(-30, 30), -random.range(80, 260)), color: SIMD3(1, 1, 1)))
+        }
+        scatter(pieces)
+    }
+
+    fileprivate func tendGift(dt: Float) {
+        guard var gift else { return }
+        gift.age += dt
+        if gift.landed {
+            gift.sinceLanded += dt
+            self.gift = gift.sinceLanded > GiftRules.waits ? nil : gift
+            return
+        }
+        let floor = groundLevel(at: gift.position.x)
+        gift.position.y -= GiftRules.fall * dt
+        gift.position.x += sin(gift.age * 1.7) * 18 * dt
+        if gift.position.y <= floor - 4 {
+            gift.position.y = floor - 4
+            gift.landed = true
+        }
+        self.gift = gift
+    }
 }

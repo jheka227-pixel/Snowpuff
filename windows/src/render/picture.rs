@@ -23,6 +23,14 @@ const SHADERS: &str = include_str!("../picture.hlsl");
 /// The snowman's body, throwing arm and hat, drawn once on the Mac 220 points tall at two pixels a point.
 const ART: [&[u8]; 3] =
     [include_bytes!("../../assets/snowman/body.png"), include_bytes!("../../assets/snowman/arm.png"), include_bytes!("../../assets/snowman/hat.png")];
+/// Fork: the other hats, one colour each, for telling friends apart in the fight.
+const HATS: [&[u8]; 5] = [
+    include_bytes!("../../assets/snowman/hat-1.png"),
+    include_bytes!("../../assets/snowman/hat-2.png"),
+    include_bytes!("../../assets/snowman/hat-3.png"),
+    include_bytes!("../../assets/snowman/hat-4.png"),
+    include_bytes!("../../assets/snowman/hat-5.png"),
+];
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -76,6 +84,7 @@ pub(super) struct Programs {
     snowman_fragment: ID3D11PixelShader,
     snowman_constants: ID3D11Buffer,
     art: [ID3D11ShaderResourceView; 3],
+    hats: Vec<ID3D11ShaderResourceView>,
     writing_vertex: ID3D11VertexShader,
     writing_fragment: ID3D11PixelShader,
     /// What sets the words, made the first time there are any.
@@ -165,6 +174,7 @@ impl Gpu {
             snowman_fragment: pixel_shader(device, &compile(s!("snowmanFragment"), s!("ps_4_0"))?)?,
             snowman_constants: dynamic_buffer(device, size_of::<SnowmanUniforms>(), D3D11_BIND_CONSTANT_BUFFER)?,
             art: [self.art(ART[0])?, self.art(ART[1])?, self.art(ART[2])?],
+            hats: HATS.iter().map(|png| self.art(png)).collect::<Result<Vec<_>>>()?,
             writing_vertex: vertex_shader(device, &compile(s!("writingVertex"), s!("vs_4_0"))?)?,
             writing_fragment: pixel_shader(device, &compile(s!("writingFragment"), s!("ps_4_0"))?)?,
             fonts: RefCell::new(None),
@@ -451,7 +461,10 @@ impl Surface {
                         let art = match part.picture {
                             Picture::Body => &programs.art[0],
                             Picture::Arm => &programs.art[1],
-                            Picture::Hat => &programs.art[2],
+                            Picture::Hat => match figure.hat {
+                                0 => &programs.art[2],
+                                hat => &programs.hats[(hat - 1) % programs.hats.len()],
+                            },
                         };
                         let constants = SnowmanUniforms {
                             rect: part.rect,

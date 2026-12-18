@@ -2,6 +2,7 @@
 //! over his snowman, and the round at the top of the main display. The words are chosen and put together here, the
 //! hearts drawn and the shadow cast; each app only sets a run of text in its own fonts, through `Typesetter`.
 
+use super::battle::Kind;
 use super::fight::Drawing;
 use super::room::{HEARTS, HITS_PER_HEART, Room};
 use crate::text::tr;
@@ -14,6 +15,8 @@ const BOARD_SHADOW: f32 = 3.0;
 const BOARD_TOP: f32 = 40.0;
 const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 const PINK: [f32; 3] = [1.0, 0.45, 0.5];
+const GOLD: [f32; 3] = [1.0, 0.84, 0.35];
+const ICE: [f32; 3] = [0.7, 0.9, 1.0];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Weight {
@@ -138,6 +141,24 @@ pub fn board(room: &Room, hint: &str) -> Option<Writing> {
             }
             None => Piece::Hearts { lives: room.lives(me), size, weight, color: PINK },
         }]);
+        // Fork: streaks and buffs called out, and what this player has to throw.
+        for banner in &room.battle.banners {
+            let mut text = tr(banner.key).to_string();
+            if let Some(name) = &banner.name {
+                text = text.replace("%@", name);
+            }
+            key.push_str(&format!("|{text}"));
+            let (size, color) = if banner.big { (22.0, GOLD) } else { (14.0, ICE) };
+            lines.push(vec![Piece::Text { run: Run { text, size, weight: Weight::Bold }, color: [color[0], color[1], color[2], 1.0] }]);
+        }
+        let mut status = room.battle.status(me, &|key| tr(key).to_string());
+        if [Kind::Ice, Kind::Shot, Kind::Avalanche].iter().any(|&kind| room.battle.charges_of(kind) > 0) {
+            status = format!("{status}  \u{00B7}  {}", tr("battle.hint"));
+        }
+        if !status.is_empty() {
+            key.push_str(&format!("|{status}"));
+            lines.push(vec![Piece::Text { run: Run { text: status, size: 13.0, weight: Weight::Semibold }, color: [ICE[0], ICE[1], ICE[2], 0.95] }]);
+        }
         let everyone: Vec<&str> = std::iter::once(me).chain(room.players.iter().map(|player| player.id.as_str())).collect();
         if everyone.iter().any(|id| room.wins(id) > 0) {
             let wins = everyone.iter().map(|id| format!("{} {}", name(id), room.wins(id))).collect::<Vec<_>>().join(" · ");

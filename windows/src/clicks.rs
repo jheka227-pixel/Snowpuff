@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use windows::Win32::Foundation::{HANDLE, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{GetCurrentThreadId, SetEvent};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_SHIFT, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GA_ROOT, GetAncestor, GetMessageW, HC_ACTION, MSG, MSLLHOOKSTRUCT, PostThreadMessageW, SetWindowsHookExW,
     TranslateMessage, UnhookWindowsHookEx, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_QUIT, WindowFromPoint,
@@ -37,6 +37,31 @@ static BUILT: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
 /// that send one.
 static SAUSAGES: Mutex<Vec<RECT>> = Mutex::new(Vec::new());
 static SAUSAGE_HITS: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
+/// Fork: Shift+Ctrl-clicks on a fight's desktop, for super snowballs; where magic gifts lie, and Ctrl-clicks on them.
+static SUPERS: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
+static GIFTS: Mutex<Vec<RECT>> = Mutex::new(Vec::new());
+static GIFT_HITS: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
+
+/// Where magic gifts lie now, in physical pixels (fork addition).
+pub fn set_gifts(gifts: Vec<RECT>) {
+    if let Ok(mut areas) = GIFTS.lock() {
+        *areas = gifts;
+    }
+}
+
+/// The Shift+Ctrl-clicks for super snowballs taken since this was last asked.
+pub fn take_supers() -> Vec<(i32, i32)> {
+    SUPERS.lock().map(|mut taken| std::mem::take(&mut *taken)).unwrap_or_default()
+}
+
+/// The Ctrl-clicks on magic gifts taken since this was last asked.
+pub fn take_gift_hits() -> Vec<(i32, i32)> {
+    GIFT_HITS.lock().map(|mut taken| std::mem::take(&mut *taken)).unwrap_or_default()
+}
+
+fn over_gift(point: POINT) -> bool {
+    GIFTS.lock().is_ok_and(|areas| areas.iter().any(|a| point.x >= a.left && point.x < a.right && point.y >= a.top && point.y < a.bottom))
+}
 static PRANKS: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
 
 /// The displays a fight is on now, telling the snow's loop through `wake`: the hook is set while there are any and taken
@@ -156,6 +181,10 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
             match wparam.0 as u32 {
                 WM_LBUTTONDOWN if ctrl && alt && over_sausage(info.pt) => return take_into(&SAUSAGE_HITS, info.pt),
                 WM_LBUTTONDOWN if ctrl && alt && fighting_desktop_at(info.pt) => return take_into(&PRANKS, info.pt),
+                WM_LBUTTONDOWN if ctrl && over_gift(info.pt) => return take_into(&GIFT_HITS, info.pt),
+                WM_LBUTTONDOWN if ctrl && GetAsyncKeyState(VK_SHIFT.0 as i32) < 0 && fighting_desktop_at(info.pt) => {
+                    return take_into(&SUPERS, info.pt);
+                }
                 WM_LBUTTONDOWN if GetAsyncKeyState(VK_CONTROL.0 as i32) < 0 && over_snow(info.pt) => {
                     if let Ok(mut taken) = BUILT.lock() {
                         taken.push((info.pt.x, info.pt.y));

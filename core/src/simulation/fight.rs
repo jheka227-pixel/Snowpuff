@@ -24,6 +24,9 @@ struct PictureBall {
     age: f32,
     /// Gone past where the windows stand, into the picture: behind them from then on.
     crossed: bool,
+    /// Fork: the colour of a super snowball, and how strongly it is tinted.
+    tint: [f32; 3],
+    tint_amount: f32,
 }
 
 impl PictureBall {
@@ -109,8 +112,18 @@ impl SnowSimulation {
             from_screen: origin.is_none(),
             age: 0.0,
             crossed: false,
+            tint: [1.0; 3],
+            tint_amount: 0.0,
         });
         token
+    }
+
+    /// Tints the snowball `token` (fork addition): a super snowball's colour.
+    pub fn tint_ball(&mut self, token: u64, tint: [f32; 3]) {
+        if let Some(ball) = self.fight.balls.iter_mut().find(|ball| ball.token == token) {
+            ball.tint = tint;
+            ball.tint_amount = 0.75;
+        }
     }
 
     /// Throws a snowball out of the picture at the screen, from `point` where it is `size` across, to burst against the
@@ -227,8 +240,17 @@ impl SnowSimulation {
             if (ball.crossed || !ball.from_screen) && self.desktop_covered(position) {
                 continue;
             }
-            buffer[count] =
-                Sprite { position, size, alpha: 1.0, soft: 0.14, tint: [1.0; 3], scene, scene_light: 1.0 - ball.flown(), ..Sprite::default() };
+            buffer[count] = Sprite {
+                position,
+                size,
+                alpha: 1.0,
+                soft: 0.14,
+                tint: ball.tint,
+                tint_amount: ball.tint_amount,
+                scene,
+                scene_light: 1.0 - ball.flown(),
+                ..Sprite::default()
+            };
             count += 1;
         }
         count

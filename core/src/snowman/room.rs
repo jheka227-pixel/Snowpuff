@@ -4,6 +4,8 @@
 
 use std::collections::HashMap;
 
+use super::battle::{Battle, Kind, Message};
+
 /// A snowman's hearts, and the hits each of them takes: fifteen hits before he falls apart.
 pub const HEARTS: u32 = 5;
 pub const HITS_PER_HEART: u32 = 3;
@@ -83,6 +85,8 @@ pub struct Room {
     next_round: Option<f64>,
     /// Counts up whenever anything about the room changes, for the menu and the board.
     pub version: u64,
+    /// Super snowballs, streaks, shields and gifts (fork addition).
+    pub battle: Battle,
 }
 
 impl Default for Room {
@@ -96,6 +100,7 @@ impl Default for Room {
             winner: None,
             next_round: None,
             version: 0,
+            battle: Battle::default(),
         }
     }
 }
@@ -157,25 +162,70 @@ impl Room {
     /// This player hit `player`: it counts only while both are in the round. Returns whether it did, for the app to
     /// tell the room, which doesn't tell a player of its own throws.
     pub fn hit(&mut self, player: &str, now: f64) -> bool {
-        let Some(me) = self.me().map(str::to_string) else { return false };
-        if !self.counts(&me, player) {
-            return false;
-        }
-        self.land(player, now);
-        true
+        !self.strike(player, Kind::Ball, now).is_empty()
     }
 
-    fn land(&mut self, player: &str, now: f64) {
-        *self.lives.entry(player.to_string()).or_insert(STARTING_LIVES) -= 1;
+    fn land(&mut self, player: &str, damage: i32, now: f64) {
+        let damage = self.battle.after_shield(player, damage);
+        *self.lives.entry(player.to_string()).or_insert(STARTING_LIVES) -= damage;
         self.settle(now);
         self.version += 1;
     }
 
+    /// Gives `player` back `lives`, never past whole.
+    fn heal(&mut self, player: &str, lives: i32) {
+        if self.is_out(player) || self.winner.is_some() {
+            return;
+        }
+        let now = self.lives(player);
+        self.lives.insert(player.to_string(), (now + lives).min(STARTING_LIVES));
+        self.version += 1;
+    }
+
+    /// This player's snowball of `kind` hit `player`: it counts only while both are in the round. Returns what to tell
+    /// the room, none when it didn't count (fork addition: damage, streaks, shields and healing).
+    pub fn strike(&mut self, player: &str, kind: Kind, now: f64) -> Vec<String> {
+        let Some(me) = self.me().map(str::to_string) else { return Vec::new() };
+        if !self.counts(&me, player) {
+            return Vec::new();
+        }
+        let name = self.name(player).map(str::to_string);
+        let (damage, told) = self.battle.hit(&me, player, name, kind, now);
+        for message in &told {
+            match message {
+                Message::Heal(lives) => self.heal(&me, *lives),
+                // The shield is already on this player's snowman.
+                _ => {}
+            }
+        }
+        self.land(player, damage, now);
+        told.iter().map(Message::encode).collect()
+    }
+
+    /// This player opened a gift: what to tell the room (fork addition).
+    pub fn open_gift(&mut self, now: f64) -> Vec<String> {
+        let Some(me) = self.me().map(str::to_string) else { return Vec::new() };
+        let (_, told) = self.battle.open_gift(&me, now);
+        for message in &told {
+            if let Message::Heal(lives) = message {
+                self.heal(&me, *lives);
+            }
+        }
+        self.version += 1;
+        told.iter().map(Message::encode).collect()
+    }
+
+    /// Whether a round is going on with someone to fight.
+    pub fn playing(&self) -> bool {
+        self.me().is_some() && !self.players.is_empty() && self.winner.is_none() && self.me().is_some_and(|me| !self.is_out(me))
+    }
+
     /// Everyone's snowman whole again.
-    fn start_round(&mut self) {
+    fn start_round(&mut self, now: f64) {
         self.next_round = None;
         self.lives.clear();
         self.winner = None;
+        self.battle.new_round(now);
     }
 
     /// With one left standing of two or more, he wins the round, and another starts a few seconds later.
@@ -190,7 +240,7 @@ impl Room {
         }
         let standing: Vec<&String> = everyone.iter().filter(|id| !self.is_out(id)).collect();
         if standing.is_empty() {
-            self.start_round();
+            self.start_round(now);
             return;
         }
         if standing.len() == 1 {
@@ -203,8 +253,11 @@ impl Room {
 
     /// Starts the next round when its time comes.
     pub fn tick(&mut self, now: f64) {
+        if self.battle.tick(now) {
+            self.version += 1;
+        }
         if self.next_round.is_some_and(|at| now >= at) {
-            self.start_round();
+            self.start_round(now);
             self.version += 1;
         }
     }
@@ -213,13 +266,16 @@ impl Room {
         self.state = State::None;
         self.players.clear();
         self.invite = None;
-        self.start_round();
+        self.next_round = None;
+        self.lives.clear();
+        self.winner = None;
+        self.battle.reset();
         self.wins.clear();
     }
 
     /// Takes in what the network said happened. Returns a throw someone else made that counted, `from` and `at`, for the
     /// snowmen to show.
-    pub fn take(&mut self, heard: Heard, now: f64) -> Option<(String, String)> {
+    pub fn take(&mut self, heard: Heard, now: f64) -> Option<(String, String, Kind)> {
         self.version += 1;
         match heard {
             Heard::Room { ticket, me } => {
@@ -232,7 +288,7 @@ impl Room {
                     self.players.push(Player { id, name });
                 }
                 // Someone new, or back after a sleep, comes into a fresh round, everyone whole.
-                self.start_round();
+                self.start_round(now);
             }
             Heard::Left { id } => {
                 self.players.retain(|player| player.id != id);
@@ -241,11 +297,37 @@ impl Room {
                 self.settle(now);
             }
             Heard::Throw { from, at } => {
-                if Some(from.as_str()) == self.me() || !self.counts(&from, &at) {
+                if Some(from.as_str()) == self.me() {
                     return None;
                 }
-                self.land(&at, now);
-                return Some((from, at));
+                let from_name = self.name(&from).map(str::to_string);
+                // Fork: what the throw says beyond a plain hit.
+                let (target, kind, damage) = match Message::decode(&at) {
+                    None if Message::is_marked(&at) => return None,
+                    None => (at, Kind::Ball, 1),
+                    Some(Message::Hit { target, kind, damage }) => (target, kind, damage),
+                    Some(Message::Shield(hits)) => {
+                        self.battle.shield(&from, hits);
+                        return None;
+                    }
+                    Some(Message::Heal(lives)) => {
+                        self.heal(&from, lives);
+                        return None;
+                    }
+                    Some(Message::Streak(count)) => {
+                        self.battle.streak_of(from_name, count, now);
+                        self.version += 1;
+                        return None;
+                    }
+                };
+                if !self.counts(&from, &target) {
+                    return None;
+                }
+                if Some(target.as_str()) == self.me() {
+                    self.battle.was_hit(&from, from_name, kind, now);
+                }
+                self.land(&target, damage, now);
+                return Some((from, target, kind));
             }
             Heard::Closed { full } => self.fail(if full { Failure::Full } else { Failure::Closed }),
             Heard::Error => self.fail(Failure::Failed),

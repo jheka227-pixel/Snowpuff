@@ -145,3 +145,29 @@
 "sp.plow.now" = "Send the Plow Now (Ctrl+Alt+P)";
 "sp.snowmen.mac" = "Build Snowmen (⌘-Click the Snow)";
 "sp.plow.now.mac" = "Send the Plow Now (⌃⌥P)";
+
+/* Fork: the battle's super snowballs, streaks and gifts. */
+"battle.ball" = "Snowball";
+"battle.ice" = "Ice ball";
+"battle.shot" = "Shotgun";
+"battle.avalanche" = "Avalanche";
+"battle.firstblood" = "First hit! Shield up";
+"battle.revenge" = "Revenge! +1 life";
+"battle.double" = "Double hit!";
+"battle.triple" = "Triple hit! Mittens of fire";
+"battle.blizzard" = "Blizzard! 5 in a row";
+"battle.unstoppable" = "Unstoppable!";
+"battle.struck" = "%@ got you with a super snowball!";
+"battle.their.double" = "%@: double hit";
+"battle.their.triple" = "%@: triple hit!";
+"battle.their.blizzard" = "%@: blizzard!";
+"battle.their.unstoppable" = "%@ is unstoppable!";
+"battle.gift.heal" = "Magic gift: +3 lives";
+"battle.gift.shield" = "Magic gift: shield";
+"battle.gift.charge" = "Magic gift: super snowball";
+"battle.shield" = "Shield";
+"battle.mittens" = "Mittens of fire";
+"battle.hint" = "Shift+Ctrl-click: super snowball";
+"battle.hint.mac" = "⇧⌘-click: super snowball";
+"battle.gift.hint" = "A magic gift fell! Ctrl-click it";
+"battle.gift.hint.mac" = "A magic gift fell! ⌘-click it";

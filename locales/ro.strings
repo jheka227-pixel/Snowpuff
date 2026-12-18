@@ -145,3 +145,29 @@
 "sp.plow.now" = "Trimite plugul acum (Ctrl+Alt+P)";
 "sp.snowmen.mac" = "Oameni de zăpadă (⌘-click pe zăpadă)";
 "sp.plow.now.mac" = "Trimite plugul acum (⌃⌥P)";
+
+/* Fork: the battle's super snowballs, streaks and gifts. */
+"battle.ball" = "Bulgăre";
+"battle.ice" = "Bulgăre de gheață";
+"battle.shot" = "Pușcă cu alice";
+"battle.avalanche" = "Avalanșă";
+"battle.firstblood" = "Prima lovitură! Scut activ";
+"battle.revenge" = "Răzbunare! +1 viață";
+"battle.double" = "Lovitură dublă!";
+"battle.triple" = "Lovitură triplă! Mănuși de foc";
+"battle.blizzard" = "Viscol! 5 la rând";
+"battle.unstoppable" = "De neoprit!";
+"battle.struck" = "%@ te-a nimerit cu o super-armă!";
+"battle.their.double" = "%@: lovitură dublă";
+"battle.their.triple" = "%@: lovitură triplă!";
+"battle.their.blizzard" = "%@: viscol!";
+"battle.their.unstoppable" = "%@ e de neoprit!";
+"battle.gift.heal" = "Cadou magic: +3 vieți";
+"battle.gift.shield" = "Cadou magic: scut";
+"battle.gift.charge" = "Cadou magic: super-bulgăre";
+"battle.shield" = "Scut";
+"battle.mittens" = "Mănuși de foc";
+"battle.hint" = "Shift+Ctrl-click: super-bulgăre";
+"battle.hint.mac" = "⇧⌘-click: super-bulgăre";
+"battle.gift.hint" = "A căzut un cadou magic! Ctrl-click pe el";
+"battle.gift.hint.mac" = "A căzut un cadou magic! ⌘-click pe el";

@@ -717,6 +717,8 @@ final class SnowpuffParts {
     /// Fork: the snowplow's rounds, and the room's word that a sausage came.
     var plowTimer: Timer?
     var sausageObserver: NSObjectProtocol?
+    /// Fork: the battle's avalanches, gifts and the room leaving.
+    var battleObservers: [NSObjectProtocol] = []
     var items: [(item: NSMenuItem, isOn: () -> Bool)] = []
     var soundItems: [(item: NSMenuItem, mode: Ambience.Mode)] = []
     var hailItem: NSMenuItem?
@@ -796,6 +798,22 @@ extension AppDelegate {
             guard let from = note.userInfo?["from"] as? String else { return }
             self?.sausageCame(from: from)
         }
+        let center = NotificationCenter.default
+        parts.battleObservers.append(center.addObserver(forName: SnowballRoom.buried, object: nil, queue: .main) { [weak self] _ in
+            guard let snow = self?.mainSnow else { return }
+            snow.simulation.avalanche()
+            snow.stir()
+        })
+        parts.battleObservers.append(center.addObserver(forName: SnowballRoom.giftDue, object: nil, queue: .main) { [weak self] _ in
+            guard let snow = self?.mainSnow, !snow.simulation.hasGift else { return }
+            snow.simulation.dropGift()
+            SnowballRoom.shared.battle.giftFell(now: CACurrentMediaTime())
+            snow.stir()
+        })
+        parts.battleObservers.append(center.addObserver(forName: SnowballRoom.changed, object: nil, queue: .main) { [weak self] _ in
+            guard SnowballRoom.shared.me == nil, let self else { return }
+            for snow in screens where snow.simulation.hasGift { snow.simulation.clearGift() }
+        })
         applyFork()
         schedulePlow()
         SettingsFile.startSaving()
@@ -954,10 +972,19 @@ extension AppDelegate {
             let point = SIMD2(Float(mouse.x - snow.window.frame.minX), Float(mouse.y - snow.window.frame.minY))
             if flags.contains(.option) {
                 if snow.simulation.removeSausage(at: point) { snow.stir() }
+            } else if snow.simulation.openGift(at: point) {
+                // Fork: a magic gift opened.
+                SnowballRoom.shared.openGift()
+                snow.stir()
             } else if Preferences.buildSnowmen, snow.simulation.buildSnowman(at: point) {
                 snow.stir()
             }
         }
+    }
+
+    /// Fork: the main display's snow.
+    fileprivate var mainSnow: ScreenSnow? {
+        screens.first(where: { $0.window.screen == NSScreen.screens.first }) ?? screens.first
     }
 
     /// Fork: a friend's sausage flies onto the main display, from his snowman in the wallpaper if he has one there.

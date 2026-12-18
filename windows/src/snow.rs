@@ -672,7 +672,7 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                 opening = None;
             }
             let me = room.me().map(str::to_string);
-            for (from, at) in fight::listen(&mut room, seconds) {
+            for (from, at, _) in fight::listen(&mut room, seconds) {
                 if let Some(me) = &me {
                     screens.iter_mut().for_each(|screen| screen.thrown(&from, &at, me));
                 }
@@ -689,6 +689,41 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                     snowpuff_net::play::throw(&hit);
                 }
             }
+            // Fork: the battle. Shift+Ctrl-clicks throw the strongest super snowball there is; an avalanche from a friend
+            // buries the main display; now and then a magic gift floats down onto it, and a Ctrl-click opens it.
+            for point in clicks::take_supers() {
+                let kind = room.battle.take_super();
+                let _ = screens.iter_mut().any(|screen| screen.click_picture_kind(point, seconds, kind));
+            }
+            {
+                let main = screens.iter().position(|screen| screen.monitor.bounds.left == 0 && screen.monitor.bounds.top == 0).unwrap_or(0);
+                if room.battle.take_buried()
+                    && let Some(screen) = screens.get_mut(main)
+                {
+                    screen.avalanche();
+                }
+                let playing = room.playing() && !screens.iter().any(|screen| screen.has_gift());
+                if room.battle.gift_due(seconds, playing)
+                    && let Some(screen) = screens.get_mut(main)
+                {
+                    screen.drop_gift();
+                    room.battle.gift_fell(seconds, false);
+                    room.version += 1;
+                }
+            }
+            for point in clicks::take_gift_hits() {
+                if screens.iter_mut().any(|screen| screen.open_gift(point)) {
+                    for told in room.open_gift(seconds) {
+                        snowpuff_net::play::throw(&told);
+                    }
+                }
+            }
+            if room.me().is_none() {
+                screens.iter_mut().filter(|screen| screen.has_gift()).for_each(|screen| {
+                    screen.simulation.clear_gift();
+                });
+            }
+            clicks::set_gifts(screens.iter().flat_map(|screen| screen.gift_zones()).collect());
             for point in clicks::take() {
                 if screens.iter_mut().any(|screen| screen.click_picture(point, seconds)) && settings.fight_throws < 3 {
                     settings.fight_throws += 1;

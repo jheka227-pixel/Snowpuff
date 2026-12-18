@@ -162,6 +162,15 @@ final class SnowballFight {
         // Each friend's snowman as the round has him: what is left of him beside his name, gone once he is out.
         CATransaction.begin()
         CATransaction.setDisableActions(true)
+        // Fork: each player a hat of his own, the same on every screen: by his place among everyone's ids.
+        let everyone = ((room.me.map { [$0] } ?? []) + room.players.map(\.id)).sorted()
+        for (id, figure) in figures {
+            let hat = everyone.firstIndex(of: id).map { $0 % SnowmanArt.hatColors.count } ?? 0
+            if figure.renderer.hat != hat {
+                figure.renderer.hat = hat
+                figure.drawn = false
+            }
+        }
         for (id, figure) in figures where id != Self.botID {
             noteHearts(of: figure, id: id, now: now)
             if room.isOut(id) {
@@ -274,7 +283,24 @@ final class SnowballFight {
         let line = room.winner == nil && !room.isOut(me)
             ? NSMutableAttributedString(attributedString: Self.hearts(room.lives(of: me), color: pink, font: font))
             : NSMutableAttributedString(string: headline, attributes: [.font: font, .foregroundColor: big ? NSColor.white : pink])
-        showLines(line, wins: wins, hint: hint, in: window, key: headline + "|" + String(room.lives(of: me)))
+        // Fork: streaks and buffs called out, and what this player has to throw.
+        let gold = NSColor(srgbRed: 1, green: 0.84, blue: 0.35, alpha: 1), ice = NSColor(srgbRed: 0.7, green: 0.9, blue: 1, alpha: 1)
+        var battleKey = ""
+        for banner in room.battle.banners {
+            let text = banner.text
+            battleKey += "|" + text
+            line.append(NSAttributedString(string: "\n" + text, attributes: [
+                .font: NSFont.systemFont(ofSize: banner.big ? 22 : 14, weight: .bold), .foregroundColor: banner.big ? gold : ice,
+            ]))
+        }
+        let status = room.battle.status(me: me)
+        if !status.isEmpty {
+            battleKey += "|" + status
+            line.append(NSAttributedString(string: "\n" + status, attributes: [
+                .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: ice,
+            ]))
+        }
+        showLines(line, wins: wins, hint: hint, in: window, key: headline + "|" + String(room.lives(of: me)) + battleKey)
     }
 
     private func showLines(_ headline: NSAttributedString?, wins: String, hint: String, in window: PictureWindow, key: String = "") {
@@ -301,7 +327,7 @@ final class SnowballFight {
         }
         board.string = text
         let size = window.frame.size
-        board.frame = CGRect(x: 0, y: size.height - 120, width: size.width, height: 80)
+        board.frame = CGRect(x: 0, y: size.height - 200, width: size.width, height: 160)
     }
 
     private func attach(_ figure: Figure) {
@@ -383,7 +409,19 @@ final class SnowballFight {
     /// snowman's height there, so that one aimed at his middle mostly hits him; one every half second, by twice that,
     /// about every other one hitting; one every third of a second, near four times that, and as fast as one can
     /// click, near six times.
-    func throwBall(at point: SIMD2<Float>, near: Float, size: Float, screenWidth: Float) {
+    func throwBall(at point: SIMD2<Float>, near: Float, size: Float, screenWidth: Float, kind: BattleKind = .ball) {
+        // Fork: a shot is three snowballs at once, fanned out.
+        if kind == .shot {
+            let spread = size * 3.5
+            for dx: Float in [-1, 0, 1] {
+                throwOne(at: point + SIMD2(dx * spread, abs(dx) * spread * 0.2), near: near, size: size, screenWidth: screenWidth, kind: kind)
+            }
+        } else {
+            throwOne(at: point, near: near, size: size, screenWidth: screenWidth, kind: kind)
+        }
+    }
+
+    private func throwOne(at point: SIMD2<Float>, near: Float, size: Float, screenWidth: Float, kind: BattleKind) {
         guard let simulation else { return }
         let start = SIMD2(screenWidth * 0.5 + (point.x - screenWidth * 0.5) * 0.35, -30)
         Self.throwsMade += 1
@@ -396,10 +434,10 @@ final class SnowballFight {
         let u = Float.random(in: Float.ulpOfOne..<1), v = Float.random(in: 0..<1)
         let spread = (-2 * log(u)).squareRoot() * stray
         let landing = point + SIMD2(cos(2 * .pi * v) * 0.3, sin(2 * .pi * v) * 0.25) * spread * height
-        simulation.throwIntoPicture(from: start, to: landing, near: near, size: size) { [weak self, unowned simulation] landed in
+        simulation.throwIntoPicture(from: start, to: landing, near: near, size: size * kind.size, startSize: 46 * kind.size, tint: kind.tint) { [weak self, unowned simulation] landed in
             guard let self, let (id, figure) = figures.first(where: { $0.value.bot.contains(landed) && abs($0.value.bot.near - near) < 0.08 }) else { return false }
             // A hit on a friend counts only in a round still going, both standing; one that doesn't bursts on by.
-            if id != Self.botID, !SnowballRoom.shared.hit(id) { return false }
+            if id != Self.botID, !SnowballRoom.shared.hit(id, kind: kind) { return false }
             let now = CACurrentMediaTime()
             figure.bot.hit(at: landed, now: now)
             simulation.puff(at: landed, near: figure.bot.near, size: size * 1.4)

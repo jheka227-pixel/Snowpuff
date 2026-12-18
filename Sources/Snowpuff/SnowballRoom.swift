@@ -37,6 +37,12 @@ final class SnowballRoom {
     /// The one left standing, until the next round starts.
     private(set) var winner: String?
     private var nextRound: Timer?
+    /// Fork: super snowballs, streaks, shields and gifts.
+    let battle = Battle()
+    /// Fork: an avalanche hit this player: his screen is buried.
+    static let buried = Notification.Name("SnowballRoomBuried")
+    /// Fork: time for a magic gift to fall on the main display.
+    static let giftDue = Notification.Name("SnowballRoomGiftDue")
 
     /// The hearts a player has left, a heart that has taken a hit or two still counting.
     func hearts(of player: String) -> Int { (max(lives(of: player), 0) + Self.hitsPerHeart - 1) / Self.hitsPerHeart }
@@ -149,12 +155,39 @@ final class SnowballRoom {
     /// Says this player hit `player`.
     /// Says this player hit `player`; it counts only while both are in the round. Returns whether it counted.
     @discardableResult
-    func hit(_ player: String) -> Bool {
+    func hit(_ player: String, kind: BattleKind = .ball) -> Bool {
         guard let me, counts(from: me, at: player) else { return false }
-        sn_throw(player)
+        let now = CACurrentMediaTime()
+        let (damage, told) = battle.hit(me: me, target: player, kind: kind, now: now)
+        // A plain snowball of plain strength goes as the original app sends it, so that it understands it too.
+        for message in told {
+            if case let .hit(target, .ball, 1) = message { sn_throw(target) } else { sn_throw(message.encoded) }
+            if case let .heal(lives) = message { heal(me, lives) }
+        }
         // The room doesn't tell a player of its own throws.
-        land(at: player)
+        land(at: player, damage: damage)
         return true
+    }
+
+    /// Fork: this player opened a magic gift.
+    func openGift() {
+        guard let me else { return }
+        for message in battle.openGift(me: me, now: CACurrentMediaTime()) {
+            sn_throw(message.encoded)
+            if case let .heal(lives) = message { heal(me, lives) }
+        }
+        post()
+    }
+
+    /// Fork: whether a round is going on with someone to fight, this player still in it.
+    var playing: Bool {
+        guard let me else { return false }
+        return !players.isEmpty && winner == nil && !isOut(me)
+    }
+
+    private func heal(_ player: String, _ amount: Int) {
+        guard winner == nil, !isOut(player) else { return }
+        lives[player] = min(lives(of: player) + amount, Self.startingLives)
     }
 
     /// Whether a hit from one player at another counts: in a round still going, both still standing.
@@ -162,8 +195,8 @@ final class SnowballRoom {
         winner == nil && !isOut(from) && !isOut(at)
     }
 
-    private func land(at player: String) {
-        lives[player] = lives(of: player) - 1
+    private func land(at player: String, damage: Int = 1) {
+        lives[player] = lives(of: player) - battle.afterShield(player, damage: damage)
         settleRound()
         post()
     }
@@ -174,6 +207,7 @@ final class SnowballRoom {
         nextRound = nil
         lives = [:]
         winner = nil
+        battle.newRound(now: CACurrentMediaTime())
     }
 
     /// With one left standing of two or more, he wins the round, and another starts a few seconds later.
@@ -220,6 +254,7 @@ final class SnowballRoom {
         players = []
         invite = nil
         startRound()
+        battle.reset()
         wins = [:]
     }
 
@@ -230,6 +265,12 @@ final class SnowballRoom {
     }
 
     private func poll() {
+        let now = CACurrentMediaTime()
+        if battle.tick(now: now) { post() }
+        if battle.giftDue(now: now, playing: playing) {
+            NotificationCenter.default.post(name: Self.giftDue, object: self)
+            post()
+        }
         while let text = sn_next() {
             defer { sn_free(text) }
             guard let data = String(cString: text).data(using: .utf8),
@@ -275,9 +316,32 @@ final class SnowballRoom {
                 }
                 return
             }
-            guard let from = event["from"], let at = event["at"], from != me, counts(from: from, at: at) else { return }
-            NotificationCenter.default.post(name: Self.thrown, object: self, userInfo: ["from": from, "at": at])
-            land(at: at)
+            guard let from = event["from"], let at = event["at"], from != me else { return }
+            let now = CACurrentMediaTime()
+            let fromName = players.first { $0.id == from }?.name
+            var target = at, kind = BattleKind.ball, damage = 1
+            switch BattleMessage.decode(at) {
+            case let .hit(to, how, much)?:
+                (target, kind, damage) = (to, how, much)
+            case let .shield(hits)?:
+                battle.addShield(from, hits: hits)
+                return post()
+            case let .heal(amount)?:
+                heal(from, amount)
+                return post()
+            case let .streak(count)?:
+                battle.streakOf(name: fromName, count: count, now: now)
+                return post()
+            case nil:
+                if BattleMessage.isMarked(at) { return }
+            }
+            guard counts(from: from, at: target) else { return }
+            if target == me {
+                battle.wasHit(from: from, name: fromName, kind: kind, now: now)
+                if battle.takeBuried() { NotificationCenter.default.post(name: Self.buried, object: self) }
+            }
+            NotificationCenter.default.post(name: Self.thrown, object: self, userInfo: ["from": from, "at": target])
+            land(at: target, damage: damage)
         case "closed":
             sn_leave()
             reset()

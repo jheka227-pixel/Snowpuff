@@ -1699,11 +1699,19 @@ fn a_room_counts_hits_to_a_round_won_and_starts_another() {
     assert_eq!(room.me(), Some("me"));
     assert_eq!(room.hearts("ann"), 5);
     // Ann's throws at this player come back as heard; this player's own are counted as made.
-    assert_eq!(room.take(Heard::Throw { from: "ann".into(), at: "me".into() }, 1.0), Some(("ann".into(), "me".into())));
+    assert_eq!(
+        room.take(Heard::Throw { from: "ann".into(), at: "me".into() }, 1.0),
+        Some(("ann".into(), "me".into(), crate::snowman::battle::Kind::Ball))
+    );
     assert_eq!(room.lives("me"), STARTING_LIVES - 1);
-    for k in 0..STARTING_LIVES {
-        assert!(room.hit("ann", 2.0 + k as f64), "hit {k} didn't count");
+    // Fork: the mittens of fire won by three hits in a row double the next three, so it takes fewer than fifteen.
+    let mut hits = 0;
+    while room.winner.is_none() {
+        assert!(room.hit("ann", 2.0 + hits as f64), "hit {hits} didn't count");
+        hits += 1;
+        assert!(hits <= STARTING_LIVES);
     }
+    assert!(hits < STARTING_LIVES);
     assert_eq!(room.winner.as_deref(), Some("me"));
     assert_eq!(room.wins("me"), 1);
     assert!(!room.hit("ann", 3.0), "a hit counted after the round was won");

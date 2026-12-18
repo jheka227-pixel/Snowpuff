@@ -287,12 +287,17 @@ impl PictureSnow {
     /// A click at `point` on the display, in DIPs from its top left: over a snowman, or anywhere on the wallpaper, a
     /// snowball goes into the picture there. Returns whether it did.
     pub fn click(&mut self, point: [f32; 2], simulation: &mut SnowSimulation, now: f64) -> bool {
+        self.click_kind(point, simulation, now, snowpuff_core::snowman::battle::Kind::Ball)
+    }
+
+    /// A snowball of `kind` thrown at `point` (fork addition: the super ones).
+    pub fn click_kind(&mut self, point: [f32; 2], simulation: &mut SnowSimulation, now: f64, kind: snowpuff_core::snowman::battle::Kind) -> bool {
         let offset = self.offset;
         let height = self.size.1 as f32;
         let Some(fight) = &mut self.fight else { return false };
         let at = V2::new(point[0], height - point[1]);
         let near = fight.aim_near(at, fight.ground().near_at(at));
-        fight.throw_ball(at, near, now, simulation, offset);
+        fight.throw_kind(at, near, now, simulation, offset, kind);
         true
     }
 

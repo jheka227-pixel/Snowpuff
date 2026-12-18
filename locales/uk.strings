@@ -137,3 +137,29 @@
 "sp.plow.now" = "Відправити снігоприбиральник (Ctrl+Alt+P)";
 "sp.snowmen.mac" = "Ліпити сніговиків (⌘-клік по снігу)";
 "sp.plow.now.mac" = "Відправити снігоприбиральник (⌃⌥P)";
+
+/* Fork: the battle's super snowballs, streaks and gifts. */
+"battle.ball" = "Сніжка";
+"battle.ice" = "Крижана куля";
+"battle.shot" = "Дробовик";
+"battle.avalanche" = "Лавина";
+"battle.firstblood" = "Перший удар! Щит";
+"battle.revenge" = "Помста! +1 життя";
+"battle.double" = "Подвійне влучання!";
+"battle.triple" = "Потрійне! Вогняні рукавиці";
+"battle.blizzard" = "Хуртовина! 5 поспіль";
+"battle.unstoppable" = "Нестримний!";
+"battle.struck" = "%@ влучив у тебе суперсніжкою!";
+"battle.their.double" = "%@: подвійне влучання";
+"battle.their.triple" = "%@: потрійне!";
+"battle.their.blizzard" = "%@: хуртовина!";
+"battle.their.unstoppable" = "%@ нестримний!";
+"battle.gift.heal" = "Чарівний подарунок: +3 життя";
+"battle.gift.shield" = "Чарівний подарунок: щит";
+"battle.gift.charge" = "Чарівний подарунок: суперсніжка";
+"battle.shield" = "Щит";
+"battle.mittens" = "Вогняні рукавиці";
+"battle.hint" = "Shift+Ctrl-клік: суперсніжка";
+"battle.hint.mac" = "⇧⌘-клік: суперсніжка";
+"battle.gift.hint" = "Впав чарівний подарунок! Ctrl-клік по ньому";
+"battle.gift.hint.mac" = "Впав чарівний подарунок! ⌘-клік по ньому";

@@ -378,6 +378,11 @@ final class PictureSnow {
     }
 
     private func clicked(at mouse: NSPoint) {
+        // Fork: a magic gift opened rather than a snowball thrown.
+        if screen.frame.contains(mouse), simulation.openGift(at: SIMD2(Float(mouse.x - screen.frame.minX), Float(mouse.y - screen.frame.minY))) {
+            SnowballRoom.shared.openGift()
+            return
+        }
         guard let desktop = current, let ground = desktop.ground, let fight, screen.visibleFrame.contains(mouse) else { return }
         let frame = screen.frame
         let point = SIMD2(Float(mouse.x - frame.minX), Float(mouse.y - frame.minY))
@@ -399,7 +404,9 @@ final class PictureSnow {
         } else {
             return
         }
-        fight.throwBall(at: point, near: near, size: ground.height(near: max(near, ground.far)) * 0.1, screenWidth: Float(frame.width))
+        // Fork: Shift-Command-click throws the strongest super snowball there is.
+        let kind = NSEvent.modifierFlags.contains(.shift) ? SnowballRoom.shared.battle.takeSuper() : .ball
+        fight.throwBall(at: point, near: near, size: ground.height(near: max(near, ground.far)) * 0.1, screenWidth: Float(frame.width), kind: kind)
     }
 
     func cleared() {

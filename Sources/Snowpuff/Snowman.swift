@@ -309,6 +309,23 @@ enum SnowmanArt {
         return (Part(image: body, rect: bodyRect), Part(image: arm, rect: armRect), Part(image: hat, rect: hatRect))
     }
 
+    /// Fork: the hats in the fight, one colour each, so friends are told apart; the first is the red one. The light,
+    /// middle and dark of each cone, as on Windows.
+    static let hatColors: [[CGFloat]] = [
+        [0.9, 0.18, 0.18, 0.72, 0.08, 0.1, 0.48, 0.04, 0.07],
+        [0.25, 0.55, 0.95, 0.1, 0.38, 0.8, 0.05, 0.22, 0.55],
+        [0.25, 0.8, 0.35, 0.1, 0.6, 0.2, 0.05, 0.4, 0.12],
+        [0.7, 0.35, 0.9, 0.52, 0.18, 0.72, 0.35, 0.08, 0.5],
+        [1.0, 0.82, 0.3, 0.92, 0.66, 0.1, 0.7, 0.45, 0.05],
+        [0.25, 0.85, 0.82, 0.1, 0.65, 0.65, 0.04, 0.42, 0.45],
+    ]
+
+    /// Fork: the hat in colour `index`.
+    static func hat(_ index: Int, height: Float = 220, scale: CGFloat = 2) -> Part? {
+        let colors = hatColors[index % hatColors.count]
+        return draw(hatRect, height: height, scale: scale) { drawHat($0, colors: colors) }.map { Part(image: $0, rect: hatRect) }
+    }
+
     /// Draws into a picture covering `rect`, with the context's units set to the snowman's height and its origin at
     /// his feet.
     private static func draw(_ rect: SIMD4<Float>, height: Float, scale: CGFloat, _ body: (CGContext) -> Void) -> CGImage? {
@@ -507,6 +524,10 @@ enum SnowmanArt {
     }
 
     private static func drawHat(_ context: CGContext) {
+        drawHat(context, colors: hatColors[0])
+    }
+
+    private static func drawHat(_ context: CGContext, colors hat: [CGFloat]) {
         // The red cone flops over to his right, the pompom at its tip.
         let cone = CGMutablePath()
         cone.move(to: CGPoint(x: -0.1, y: 0.015))
@@ -516,7 +537,8 @@ enum SnowmanArt {
         context.saveGState()
         context.addPath(cone)
         context.clip()
-        let colors = [color(0.9, 0.18, 0.18), color(0.72, 0.08, 0.1), color(0.48, 0.04, 0.07)] as CFArray
+        let light = color(hat[0], hat[1], hat[2]), middle = color(hat[3], hat[4], hat[5]), dark = color(hat[6], hat[7], hat[8])
+        let colors = [light, middle, dark] as CFArray
         if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 0.55, 1]) {
             context.drawLinearGradient(gradient, start: CGPoint(x: -0.08, y: 0.16), end: CGPoint(x: 0.1, y: 0.0), options: [])
         }
