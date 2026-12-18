@@ -41,6 +41,25 @@ static SAUSAGE_HITS: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
 static SUPERS: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
 static GIFTS: Mutex<Vec<RECT>> = Mutex::new(Vec::new());
 static GIFT_HITS: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
+/// Fork: where built snowmen stand, and Ctrl+Shift-clicks on them that knock them over.
+static STANDING: Mutex<Vec<RECT>> = Mutex::new(Vec::new());
+static KNOCKS: Mutex<Vec<(i32, i32)>> = Mutex::new(Vec::new());
+
+/// Where built snowmen stand now, in physical pixels (fork addition).
+pub fn set_standing(standing: Vec<RECT>) {
+    if let Ok(mut areas) = STANDING.lock() {
+        *areas = standing;
+    }
+}
+
+/// The Ctrl+Shift-clicks on standing snowmen taken since this was last asked.
+pub fn take_knocks() -> Vec<(i32, i32)> {
+    KNOCKS.lock().map(|mut taken| std::mem::take(&mut *taken)).unwrap_or_default()
+}
+
+fn over_standing(point: POINT) -> bool {
+    STANDING.lock().is_ok_and(|areas| areas.iter().any(|a| point.x >= a.left && point.x < a.right && point.y >= a.top && point.y < a.bottom))
+}
 
 /// Where magic gifts lie now, in physical pixels (fork addition).
 pub fn set_gifts(gifts: Vec<RECT>) {
@@ -182,6 +201,9 @@ unsafe extern "system" fn hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRE
                 WM_LBUTTONDOWN if ctrl && alt && over_sausage(info.pt) => return take_into(&SAUSAGE_HITS, info.pt),
                 WM_LBUTTONDOWN if ctrl && alt && fighting_desktop_at(info.pt) => return take_into(&PRANKS, info.pt),
                 WM_LBUTTONDOWN if ctrl && over_gift(info.pt) => return take_into(&GIFT_HITS, info.pt),
+                WM_LBUTTONDOWN if ctrl && GetAsyncKeyState(VK_SHIFT.0 as i32) < 0 && over_standing(info.pt) => {
+                    return take_into(&KNOCKS, info.pt);
+                }
                 WM_LBUTTONDOWN if ctrl && GetAsyncKeyState(VK_SHIFT.0 as i32) < 0 && fighting_desktop_at(info.pt) => {
                     return take_into(&SUPERS, info.pt);
                 }

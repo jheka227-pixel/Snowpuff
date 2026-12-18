@@ -770,6 +770,10 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                     let _ = screens.iter_mut().any(|screen| screen.click_snowman(point));
                 }
             }
+            for point in clicks::take_knocks() {
+                let _ = screens.iter_mut().any(|screen| screen.knock_snowman(point));
+            }
+            clicks::set_standing(screens.iter().flat_map(|screen| screen.standing_zones()).collect());
             let snow_zones = building.then(|| screens.iter().flat_map(|screen| screen.snowman_zones()).collect::<Vec<_>>());
             // Fork addition: the prank sausage. Ctrl+Alt+click on a fight's desktop sends one to the others in the
             // room; one sent here flies onto the main display; Ctrl+Alt+click on it takes it away.

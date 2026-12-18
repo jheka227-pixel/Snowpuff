@@ -966,6 +966,7 @@ impl SnowSimulation {
             || self.sausages_lively()
             || self.gift_lively()
             || self.havoc.busy()
+            || !self.snowmen.falling.is_empty()
             || self.fireworks.as_ref().is_some_and(|fireworks| !fireworks.is_empty());
         // The steady trickle off window corners is a few tiny grains at a time; they read fine at the calm rate.
         let flying = air.grains.len() > 24 || air.clock < self.scattered_until || air.slide_wind.abs() > 20.0;

@@ -713,6 +713,8 @@ final class SnowSimulation {
     fileprivate var plow: ForkPlow?
     fileprivate var sausages: [ForkSausage] = []
     fileprivate var gift: ForkGift?
+    /// Fork: snowmen falling off a window that went, or knocked over, to smash on the Dock or the bottom.
+    fileprivate var fallingSnowmen: [FallingSnowman] = []
     /// Fork chaos: the frost or blizzard over the screen, cracks in the glass, how long a quake still shakes, and the
     /// shields around snowmen in the picture (middle, how big, how near).
     fileprivate var veil: ForkVeil?
@@ -4774,6 +4776,16 @@ private enum SnowmanLook {
     }
 }
 
+fileprivate struct FallingSnowman {
+    let picture: Int
+    let parts: Int
+    var feet: SIMD2<Float>
+    var velocity: SIMD2<Float>
+    var angle: Float
+    var spin: Float
+    let flipped: Bool
+}
+
 fileprivate final class ForkSnowman {
     let layer: SnowLayer
     /// From his layer's `heapX`, so he keeps his place as the snow slides along the window.
@@ -4876,27 +4888,28 @@ extension SnowSimulation {
     }
 
     fileprivate func tendSnowmen(dt: Float) {
+        tendFalling(dt: dt)
         guard !snowmen.isEmpty else { return }
         let r = snowmanRadius
-        var fallen: [Int] = []
+        var thrown: [(Int, SIMD2<Float>)] = []
         for (index, man) in snowmen.enumerated() {
             man.age += dt
             guard layers.contains(where: { $0 === man.layer }) else {
                 // Off to another Space, he waits with the window's snow; gone for good, he falls.
                 let waiting = dormant.values.contains(where: { $0.ledge === man.layer })
                 man.shown = false
-                if !waiting { fallen.append(index) }
+                if !waiting { thrown.append((index, .zero)) }
                 continue
             }
             let layer = man.layer
             let velocity = layer.trackVelocity + layer.offsetVelocity
             if abs(velocity.x) > SnowmanLook.yank || abs(velocity.y) > SnowmanLook.yank {
-                fallen.append(index)
+                thrown.append((index, velocity * 0.25))
                 continue
             }
             let x = layer.heapX + man.x
             guard let i = layer.index(at: x) else {
-                fallen.append(index)
+                thrown.append((index, .zero))
                 continue
             }
             let sunk = min(layer.heights[i], r * 0.5) * 0.6
@@ -4909,10 +4922,80 @@ extension SnowSimulation {
             man.leanVelocity += accel * dt
             man.lean = min(max(man.lean + man.leanVelocity * dt, -0.45), 0.45)
         }
-        for index in fallen.reversed() { crumbleSnowman(index, direction: 0) }
+        for (index, velocity) in thrown.reversed() { topple(index, velocity: velocity) }
         if snowmen.contains(where: { $0.age < SnowmanLook.pop * 1.4 || abs($0.lean) > 0.002 || abs($0.leanVelocity) > 0.01 }) {
             restyled = true
         }
+    }
+
+    /// Snowman `index` comes off his drift and falls, tumbling (fork addition). His window was gone already when he
+    /// was last seen, so he falls from where his feet were then.
+    private func topple(_ index: Int, velocity: SIMD2<Float>) {
+        let man = snowmen.remove(at: index)
+        guard man.parts > 0, man.feet.y > 0 else { return }
+        let picture = snowmanFirstPicture + (man.parts > 3 ? 3 + man.outfit : man.parts - 1)
+        let side: Float = random.next() < 0.5 ? -1 : 1
+        let start = velocity + SIMD2(side * random.range(30, 120), random.range(60, 180))
+        let spin = (start.x < 0 ? 1 : -1) * random.range(2, 5)
+        fallingSnowmen.append(FallingSnowman(picture: picture, parts: man.parts, feet: man.feet, velocity: start, angle: -atan(man.lean), spin: spin,
+                                             flipped: man.facing < 0))
+        restyled = true
+    }
+
+    /// A Shift-Command-click at `point`: the snowman there is knocked over, tumbles down and smashes. Returns whether
+    /// there was one.
+    @discardableResult
+    func knockSnowman(at point: SIMD2<Float>) -> Bool {
+        let r = snowmanRadius
+        guard let index = snowmen.firstIndex(where: { man in
+            let top = SnowmanLook.balls(r)[max(min(man.parts, 3), 1) - 1]
+            return man.shown && abs(point.x - man.feet.x) <= r * 1.4 && point.y >= man.feet.y - 3 && point.y <= man.feet.y + top.center + top.radius * 1.7
+        }) else { return false }
+        let away: Float = point.x < snowmen[index].feet.x ? 1 : -1
+        topple(index, velocity: SIMD2(away * 260, 220))
+        stirred()
+        return true
+    }
+
+    private func tendFalling(dt: Float) {
+        guard !fallingSnowmen.isEmpty else { return }
+        let r = snowmanRadius
+        var smashed: [(SIMD2<Float>, Int, SIMD2<Float>)] = []
+        var kept: [FallingSnowman] = []
+        for var man in fallingSnowmen {
+            man.velocity.y -= 1500 * dt
+            man.feet += man.velocity * dt
+            man.angle += man.spin * dt
+            guard man.feet.x > -200, man.feet.x < width + 200, man.feet.y > -400 else { continue }
+            // Whichever side of him strikes first: about his middle, turned as he is. The Dock catches him if he is over it.
+            let lowest = man.feet.y + r * 0.9 * (1 - abs(cos(man.angle)))
+            if man.velocity.y < 0, let landing = plowLanding(at: SIMD2(man.feet.x, lowest)) {
+                smashed.append((SIMD2(man.feet.x, landing.surface), man.parts, man.velocity))
+                continue
+            }
+            kept.append(man)
+        }
+        fallingSnowmen = kept
+        for (at, parts, velocity) in smashed { smashSnowman(at: at, parts: parts, velocity: velocity) }
+        restyled = true
+    }
+
+    /// A falling snowman hits the bottom: his balls burst into snow that sprays out along the drift.
+    private func smashSnowman(at point: SIMD2<Float>, parts: Int, velocity: SIMD2<Float>) {
+        let r = snowmanRadius
+        for (part, ball) in SnowmanLook.balls(r).prefix(min(parts, 3)).enumerated() {
+            let side: Float = part % 2 == 0 ? 1 : -1
+            let fling = SIMD2<Float>(velocity.x * 0.4 + side * (120 + Float(part) * 60), 160 + Float(part) * 50)
+            release(Float.pi * ball.radius * ball.radius * 0.45, at: point + SIMD2(0, ball.radius), velocity: fling,
+                    spread: SIMD2(ball.radius * 1.4, ball.radius), scatter: 0.6)
+        }
+        for _ in 0..<30 where motes.count < maxMotes {
+            let angle = random.range(0.1, .pi - 0.1)
+            let speed = random.range(60, 260)
+            motes.append(Mote(position: point + SIMD2(random.range(-r, r), random.range(0, r)), velocity: SIMD2(cos(angle), sin(angle)) * speed,
+                              size: random.range(1.5, 4), alpha: 0.8, life: random.range(0.5, 1.1)))
+        }
+        stirred()
     }
 
     fileprivate func crumbleSnowmen(direction: Float) {
@@ -4957,6 +5040,10 @@ extension SnowSimulation {
             let down = -3 * size
             let anchor = man.feet + SIMD2(-down * sin(angle), down * cos(angle))
             return PictureSprite(picture: picture, anchor: anchor, angle: angle, flipped: man.facing < 0, scale: size * swell)
+        } + fallingSnowmen.map { man in
+            let down = -3 * size
+            let anchor = man.feet + SIMD2(-down * sin(man.angle), down * cos(man.angle))
+            return PictureSprite(picture: man.picture, anchor: anchor, angle: man.angle, flipped: man.flipped, scale: size)
         }
     }
 
@@ -5601,7 +5688,7 @@ extension SnowSimulation {
         tendHavoc(dt: dt, cursor: cursor)
     }
 
-    fileprivate var forkBusy: Bool { plow != nil || sausagesLively || veil != nil || !cracks.isEmpty || quakeLeft > 0 || !shields.isEmpty || gift.map { !$0.landed || $0.sinceLanded < 1 } ?? false }
+    fileprivate var forkBusy: Bool { plow != nil || !fallingSnowmen.isEmpty || sausagesLively || veil != nil || !cracks.isEmpty || quakeLeft > 0 || !shields.isEmpty || gift.map { !$0.landed || $0.sinceLanded < 1 } ?? false }
 }
 
 // MARK: Magic gift and avalanche (fork addition, as core/src/simulation/gift.rs)

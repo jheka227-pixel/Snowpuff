@@ -55,9 +55,27 @@ pub(super) struct Snowman {
     shown: bool,
 }
 
+/// A snowman falling (fork addition): off a window that closed, shrank or was yanked away, or knocked over by hand.
+/// He tumbles down onto the drift along the bottom of the screen, the taskbar's, and smashes into snow there.
+#[derive(Clone, Debug)]
+pub(super) struct Falling {
+    picture: usize,
+    parts: u8,
+    /// The middle of his picture's bottom, how fast it goes, how far and how fast he turns.
+    feet: V2,
+    velocity: V2,
+    angle: f32,
+    spin: f32,
+    flipped: bool,
+}
+
+/// How fast a falling snowman picks up speed, in points a second a second.
+const FALL_GRAVITY: f32 = 1500.0;
+
 #[derive(Debug)]
 pub(super) struct Snowmen {
     pub list: Vec<Snowman>,
+    pub falling: Vec<Falling>,
     /// Scales every snowman: the user's size setting.
     pub size: f32,
     /// Whether they are built at all; turned off, those standing crumble.
@@ -67,7 +85,7 @@ pub(super) struct Snowmen {
 
 impl Default for Snowmen {
     fn default() -> Snowmen {
-        Snowmen { list: Vec::new(), size: 1.0, on: true, seed: 7 }
+        Snowmen { list: Vec::new(), falling: Vec::new(), size: 1.0, on: true, seed: 7 }
     }
 }
 
@@ -82,7 +100,7 @@ impl Snowmen {
     }
 
     pub fn animating(&self) -> bool {
-        self.list.iter().any(|man| man.age < POP * 1.4 || man.lean.abs() > 0.002 || man.lean_velocity.abs() > 0.01)
+        !self.falling.is_empty() || self.list.iter().any(|man| man.age < POP * 1.4 || man.lean.abs() > 0.002 || man.lean_velocity.abs() > 0.01)
     }
 }
 
@@ -264,11 +282,12 @@ impl SnowSimulation {
 
     /// Each step: snowmen lean with their windows, crumble when one is yanked, closed or swept, and keep their place.
     pub(super) fn tend_snowmen(&mut self, dt: f32) {
+        self.tend_falling(dt);
         if self.snowmen.list.is_empty() {
             return;
         }
         let r = self.snowmen.radius();
-        let mut fallen = Vec::new();
+        let mut thrown: Vec<(usize, V2)> = Vec::new();
         for (index, man) in self.snowmen.list.iter_mut().enumerate() {
             man.age += dt;
             let Some(li) = self.ids.iter().position(|&id| id == man.layer) else {
@@ -276,14 +295,15 @@ impl SnowSimulation {
                 let waiting = self.dormant.contains_key(&man.layer) || self.parking.iter().any(|(id, _, _)| *id == man.layer);
                 man.shown = false;
                 if !waiting {
-                    fallen.push(index);
+                    // Fork: the window closed under him: he falls.
+                    thrown.push((index, V2::ZERO));
                 }
                 continue;
             };
             let layer = &self.layers[li];
             let velocity = layer.track_velocity + layer.offset_velocity;
             if velocity.x.abs() > YANK || velocity.y.abs() > YANK {
-                fallen.push(index);
+                thrown.push((index, velocity * 0.25));
                 continue;
             }
             let x = layer.heap_x() + man.x;
@@ -296,7 +316,7 @@ impl SnowSimulation {
                 }
                 None => {
                     // The window shrank out from under him.
-                    fallen.push(index);
+                    thrown.push((index, V2::ZERO));
                     continue;
                 }
             }
@@ -306,11 +326,125 @@ impl SnowSimulation {
             man.lean_velocity += accel * dt;
             man.lean = (man.lean + man.lean_velocity * dt).clamp(-0.45, 0.45);
         }
-        for index in fallen.into_iter().rev() {
-            self.crumble_one(index, 0.0);
+        for (index, velocity) in thrown.into_iter().rev() {
+            self.topple(index, velocity);
         }
         if self.snowmen.animating() {
             self.restyled = true;
+        }
+    }
+
+    /// Snowman `index` comes off his drift and falls, `velocity` to start with, tumbling (fork addition).
+    fn topple(&mut self, index: usize, velocity: V2) {
+        let man = self.snowmen.list.remove(index);
+        if !man.shown || man.parts == 0 {
+            return;
+        }
+        let picture = SNOWMAN_FIRST + if man.parts > 3 { 3 + man.outfit } else { man.parts as usize - 1 };
+        let random = &mut self.air.random;
+        let side = if random.next() < 0.5 { -1.0 } else { 1.0 };
+        let velocity = velocity + V2::new(side * random.range(30.0, 120.0), random.range(60.0, 180.0));
+        let spin = -velocity.x.signum() * random.range(2.0, 5.0);
+        self.snowmen.falling.push(Falling {
+            picture,
+            parts: man.parts,
+            feet: man.feet,
+            velocity,
+            angle: -man.lean.atan(),
+            spin,
+            flipped: man.facing < 0.0,
+        });
+        self.restyled = true;
+    }
+
+    /// A Ctrl+Shift-click at `at`: the snowman there is knocked over, tumbles down and smashes (fork addition).
+    /// Returns whether there was one.
+    pub fn knock_snowman_at(&mut self, at: V2) -> bool {
+        let r = self.snowmen.radius();
+        let Some(index) = self.snowmen.list.iter().position(|man| {
+            let top = balls(r)[(man.parts.min(3) as usize).max(1) - 1];
+            man.shown && (at.x - man.feet.x).abs() <= r * 1.4 && at.y >= man.feet.y - 3.0 && at.y <= man.feet.y + top.0 + top.1 * 1.7
+        }) else {
+            return false;
+        };
+        let man = &self.snowmen.list[index];
+        let away = if at.x < man.feet.x { 1.0 } else { -1.0 };
+        self.topple(index, V2::new(away * 260.0, 220.0));
+        true
+    }
+
+    /// Where standing snowmen are, left, bottom, right and top (fork addition): Ctrl+Shift-clicks there knock them over.
+    pub fn standing_snowmen(&self) -> Vec<[f32; 4]> {
+        let r = self.snowmen.radius();
+        self.snowmen
+            .list
+            .iter()
+            .filter(|man| man.shown)
+            .map(|man| {
+                let top = balls(r)[(man.parts.min(3) as usize).max(1) - 1];
+                [man.feet.x - r * 1.4, man.feet.y - 3.0, man.feet.x + r * 1.4, man.feet.y + top.0 + top.1 * 1.7]
+            })
+            .collect()
+    }
+
+    /// The falling snowmen tumble down; one that reaches the drift along the bottom smashes into snow there.
+    fn tend_falling(&mut self, dt: f32) {
+        if self.snowmen.falling.is_empty() {
+            return;
+        }
+        let r = self.snowmen.radius();
+        let width = self.width;
+        let mut smashed = Vec::new();
+        let mut falling = std::mem::take(&mut self.snowmen.falling);
+        falling.retain_mut(|man| {
+            man.velocity.y -= FALL_GRAVITY * dt;
+            man.feet += man.velocity * dt;
+            man.angle += man.spin * dt;
+            if man.feet.x < -200.0 || man.feet.x > width + 200.0 {
+                return false;
+            }
+            let floor = {
+                let ground = &self.layers[0];
+                if ground.count() == 0 { 0.0 } else { ground.surface(ground.clamped_index(man.feet.x)) }
+            };
+            // Whichever side of him strikes first: about his middle, turned as he is.
+            if man.feet.y + (r * 0.9) * (1.0 - man.angle.cos().abs()) <= floor {
+                smashed.push((V2::new(man.feet.x, floor), man.parts, man.velocity));
+                return false;
+            }
+            true
+        });
+        self.snowmen.falling = falling;
+        for (at, parts, velocity) in smashed {
+            self.smash_snowman(at, parts, velocity);
+        }
+        self.restyled = true;
+    }
+
+    /// A falling snowman hits the bottom: his balls burst into snow that sprays out along the drift.
+    fn smash_snowman(&mut self, at: V2, parts: u8, velocity: V2) {
+        let r = self.snowmen.radius();
+        for (part, (_, rr)) in balls(r).into_iter().enumerate().take(parts.min(3) as usize) {
+            let side = if part % 2 == 0 { 1.0 } else { -1.0 };
+            let fling = V2::new(velocity.x * 0.4 + side * (120.0 + part as f32 * 60.0), 160.0 + part as f32 * 50.0);
+            self.air.release(PI * rr * rr * 0.45, Blend::SNOW, 1.0, at + V2::new(0.0, rr), fling, V2::new(rr * 1.4, rr), 0.6);
+        }
+        // A puff of powder.
+        for _ in 0..30 {
+            if self.air.motes.len() >= super::MAX_MOTES {
+                break;
+            }
+            let random = &mut self.air.random;
+            let angle = random.range(0.1, PI - 0.1);
+            let speed = random.range(60.0, 260.0);
+            self.air.motes.push(super::Mote {
+                position: at + V2::new(random.range(-r, r), random.range(0.0, r)),
+                velocity: V2::new(angle.cos() * speed, angle.sin() * speed),
+                size: random.range(1.5, 4.0),
+                alpha: 0.8,
+                life: random.range(0.5, 1.1),
+                ..Default::default()
+            });
         }
     }
 
@@ -357,15 +491,25 @@ impl SnowSimulation {
     /// the way he looks, and a touch bigger as a part pops on.
     pub(super) fn snowman_pictures(&self) -> impl Iterator<Item = PictureSprite> + '_ {
         let size = self.snowmen.size.clamp(0.5, 2.0);
-        self.snowmen.list.iter().filter(|man| man.shown && man.parts > 0).map(move |man| {
-            let picture = SNOWMAN_FIRST + if man.parts > 3 { 3 + man.outfit } else { man.parts as usize - 1 };
-            let angle = -man.lean.atan();
-            let swell = if man.age < POP * 1.4 { 0.9 + 0.1 * pop(man.age / POP) } else { 1.0 };
-            let (sin, cos) = angle.sin_cos();
-            let down = -BELOW * size;
-            let anchor = man.feet + V2::new(-down * sin, down * cos);
-            PictureSprite { picture, anchor, angle, flipped: man.facing < 0.0, scale: size * swell }
-        })
+        self.snowmen
+            .list
+            .iter()
+            .filter(|man| man.shown && man.parts > 0)
+            .map(move |man| {
+                let picture = SNOWMAN_FIRST + if man.parts > 3 { 3 + man.outfit } else { man.parts as usize - 1 };
+                let angle = -man.lean.atan();
+                let swell = if man.age < POP * 1.4 { 0.9 + 0.1 * pop(man.age / POP) } else { 1.0 };
+                let (sin, cos) = angle.sin_cos();
+                let down = -BELOW * size;
+                let anchor = man.feet + V2::new(-down * sin, down * cos);
+                PictureSprite { picture, anchor, angle, flipped: man.facing < 0.0, scale: size * swell }
+            })
+            .chain(self.snowmen.falling.iter().map(move |man| {
+                let (sin, cos) = man.angle.sin_cos();
+                let down = -BELOW * size;
+                let anchor = man.feet + V2::new(-down * sin, down * cos);
+                PictureSprite { picture: man.picture, anchor, angle: man.angle, flipped: man.flipped, scale: size }
+            }))
     }
 }
 
@@ -438,6 +582,26 @@ mod tests {
         sim.set_snowmen(false);
         assert_eq!(sim.snowman_count(), 0);
         assert!(!click(&mut sim, 400.0));
+    }
+
+    #[test]
+    fn a_knocked_snowman_tumbles_and_smashes() {
+        let mut sim = snowy();
+        assert!(click(&mut sim, 400.0));
+        sim.tend_snowmen(0.5);
+        let feet = sim.snowmen.list[0].feet;
+        for _ in 2..=4 {
+            assert!(sim.build_snowman(feet + V2::new(0.0, 10.0)));
+            sim.tend_snowmen(0.5);
+        }
+        let spot = sim.standing_snowmen()[0];
+        assert!(sim.knock_snowman_at(V2::new((spot[0] + spot[2]) / 2.0, (spot[1] + spot[3]) / 2.0)));
+        assert_eq!(sim.snowman_count(), 0);
+        assert_eq!(sim.snowmen.falling.len(), 1);
+        for _ in 0..120 {
+            sim.step(1.0 / 60.0, V2::new(-1e4, -1e4));
+        }
+        assert!(sim.snowmen.falling.is_empty(), "he smashed");
     }
 
     #[test]

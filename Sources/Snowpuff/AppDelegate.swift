@@ -985,6 +985,9 @@ extension AppDelegate {
             let point = SIMD2(Float(mouse.x - snow.window.frame.minX), Float(mouse.y - snow.window.frame.minY))
             if flags.contains(.option) {
                 if snow.simulation.removeSausage(at: point) { snow.stir() }
+            } else if flags.contains(.shift), snow.simulation.knockSnowman(at: point) {
+                // Fork: Shift-Command-click knocks a snowman over.
+                snow.stir()
             } else if snow.simulation.openGift(at: point) {
                 // Fork: a magic gift opened.
                 SnowballRoom.shared.openGift()

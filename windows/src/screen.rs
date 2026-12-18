@@ -725,6 +725,28 @@ impl Screen {
         self.physical_rects(self.simulation.sausage_spots())
     }
 
+    /// Where built snowmen stand on this display, in physical pixels (fork addition).
+    pub fn standing_zones(&self) -> Vec<RECT> {
+        if self.hidden() {
+            return Vec::new();
+        }
+        self.physical_rects(self.simulation.standing_snowmen())
+    }
+
+    /// A Ctrl+Shift-click at `point` on a snowman knocks him over. Returns whether there was one.
+    pub fn knock_snowman(&mut self, point: (i32, i32)) -> bool {
+        let bounds = self.monitor.bounds;
+        if point.0 < bounds.left || point.0 >= bounds.right || point.1 < bounds.top || point.1 >= bounds.bottom {
+            return false;
+        }
+        let at = self.local(point.0 as f32, point.1 as f32);
+        let knocked = self.simulation.knock_snowman_at(at);
+        if knocked {
+            self.next_due = 0;
+        }
+        knocked
+    }
+
     /// Where this display's magic gift lies, in physical pixels (fork addition).
     pub fn gift_zones(&self) -> Vec<RECT> {
         if self.hidden() {
