@@ -296,6 +296,12 @@ impl PictureSnow {
         true
     }
 
+    /// The player whose snowman is at `point`, in DIPs from the display's top left (fork addition).
+    pub fn player_at(&self, point: [f32; 2]) -> Option<String> {
+        let at = V2::new(point[0], self.size.1 as f32 - point[1]);
+        self.fight.as_ref()?.player_at(at)
+    }
+
     /// Someone in the room hit someone, `me` being this player: the snowmen show it.
     pub fn thrown(&mut self, from: &str, at: &str, me: &str, simulation: &mut SnowSimulation) {
         if let Some(fight) = &mut self.fight {

@@ -4687,10 +4687,16 @@ struct PictureSprite {
     var anchor: SIMD2<Float>
     var angle: Float
     var flipped: Bool
+    /// Times its usual size.
+    var scale: Float = 1
 }
 
 /// The pictures in the app's resources, as PNGs drawn four pixels to a point.
-let forkPictureNames = ["truck-0", "truck-1", "truck-2", "truck-3", "snowcat-0", "snowcat-1", "snowcat-2", "snowcat-3", "sausage-base"]
+let forkPictureNames = ["truck-0", "truck-1", "truck-2", "truck-3", "snowcat-0", "snowcat-1", "snowcat-2", "snowcat-3", "sausage-base",
+                        "snowman-1", "snowman-2", "snowman-3", "snowman-4-0", "snowman-4-1", "snowman-4-2", "snowman-4-3", "snowman-4-4",
+                        "snowman-4-5"]
+/// Where the snowmen's pictures start: one, two and three balls, then dressed in each of six outfits.
+private let snowmanFirstPicture = 9
 
 private func forkLength(_ v: SIMD2<Float>) -> Float { (v.x * v.x + v.y * v.y).squareRoot() }
 
@@ -4725,10 +4731,10 @@ private enum SnowmanLook {
 
     /// The three balls' middles and radii, from his feet, for a bottom ball of radius `r`.
     static func balls(_ r: Float) -> [(center: Float, radius: Float)] {
-        let r1 = r, r2 = 0.72 * r, r3 = 0.52 * r
-        let c1 = 0.86 * r1
-        let c2 = c1 + 0.8 * r1 + 0.62 * r2
-        let c3 = c2 + 0.78 * r2 + 0.6 * r3
+        let r1 = r, r2 = 0.74 * r, r3 = 0.6 * r
+        let c1 = 0.9 * r1
+        let c2 = c1 + 0.72 * r1 + 0.62 * r2
+        let c3 = c2 + 0.68 * r2 + 0.7 * r3
         return [(c1, r1), (c2, r2), (c3, r3)]
     }
 
@@ -4922,117 +4928,24 @@ extension SnowSimulation {
         }.max()
     }
 
-    fileprivate var snowmanSpriteCount: Int { snowmen.count * SnowmanLook.spritesEach }
+    // His body is a picture now, not sprites.
+    fileprivate var snowmanSpriteCount: Int { 0 }
 
-    fileprivate func writeSnowmen(into buffer: UnsafeMutablePointer<Sprite>, from start: Int, capacity: Int) -> Int {
-        var count = start
-        let r = snowmanRadius
-        for man in snowmen where man.shown && man.parts > 0 {
-            for sprite in drawSnowman(man, r).prefix(SnowmanLook.spritesEach) {
-                guard count < capacity else { return count }
-                buffer[count] = sprite
-                count += 1
-            }
+    /// His picture: how far built and dressed, where the middle of its bottom is, leaning with his window, facing the
+    /// way he looks, and a touch bigger as a part pops on.
+    fileprivate var snowmanPictures: [PictureSprite] {
+        let size = min(max(snowmanSize, 0.5), 2)
+        return snowmen.filter { $0.shown && $0.parts > 0 }.map { man in
+            let picture = snowmanFirstPicture + (man.parts > 3 ? 3 + man.outfit : man.parts - 1)
+            let angle = -atan(man.lean)
+            let swell: Float = man.age < SnowmanLook.pop * 1.4 ? 0.9 + 0.1 * SnowmanLook.pop(man.age / SnowmanLook.pop) : 1
+            let down = -3 * size
+            let anchor = man.feet + SIMD2(-down * sin(angle), down * cos(angle))
+            return PictureSprite(picture: picture, anchor: anchor, angle: angle, flipped: man.facing < 0, scale: size * swell)
         }
-        return count
     }
 
-    /// His sprites, back to front, for a bottom ball of radius `r`.
-    private func drawSnowman(_ man: ForkSnowman, _ r: Float) -> [Sprite] {
-        var out: [Sprite] = []
-        let parts = man.parts
-        func grown(_ part: Int) -> Float { part + 1 < parts ? 1 : SnowmanLook.pop(man.age / SnowmanLook.pop) }
-        let b = SnowmanLook.balls(r)
-        let (c1, r1) = b[0], (c2, r2) = b[1], (c3, r3) = b[2]
-        // Leaning, what is higher is further over.
-        func at(_ height: Float, _ x: Float) -> SIMD2<Float> { man.feet + SIMD2(x + man.lean * height, height) }
-        let f = man.facing
-        let outfit = SnowmanLook.outfits[man.outfit]
-        let dressed = parts > 3
-        let dress: Float = dressed ? grown(3) : 0
-
-        // Twig arms behind the middle ball, reaching up and out.
-        if dressed {
-            for side: Float in [-1, 1] {
-                let from = SIMD2<Float>(side * 0.7 * r2, c2 + 0.05 * r2)
-                let to = SIMD2<Float>(side * (0.7 + 1.15 * dress) * r2, c2 + (0.05 + 0.75 * dress) * r2)
-                for k in 0..<14 {
-                    let t = Float(k) / 13
-                    let p = from + (to - from) * t
-                    out.append(SnowmanLook.dot(at(p.y, p.x), r * (0.075 - 0.02 * t), SnowmanLook.twig, soft: 0.25))
-                }
-                for (dx, dy) in [(Float(0.22), Float(0.26)), (Float(0.3), Float(-0.02))] {
-                    for k in 1...4 {
-                        let t = Float(k) / 4
-                        let p = to + SIMD2(side * dx * r2 * t * dress, dy * r2 * t * dress)
-                        out.append(SnowmanLook.dot(at(p.y, p.x), r * 0.05, SnowmanLook.twig, soft: 0.25))
-                    }
-                }
-            }
-        }
-        // A soft shadow where he stands.
-        var shadow = Sprite(position: man.feet + SIMD2(0, 0.15 * r1), size: r1 * 1.05 * grown(0), alpha: 0.18, soft: 1)
-        shadow.tintAmount = 1
-        shadow.tintRed = 0.35
-        shadow.tintGreen = 0.45
-        shadow.tintBlue = 0.62
-        out.append(shadow)
-        let s0 = grown(0)
-        out.append(SnowmanLook.ball(at(c1 * s0, 0), r1 * s0))
-        if parts >= 2 {
-            let s = grown(1)
-            let height = c1 + (c2 - c1) * s
-            out.append(SnowmanLook.ball(at(height, 0), r2 * s))
-            if s > 0.8 {
-                for k: Float in [0.25, -0.2] {
-                    out.append(SnowmanLook.dot(at(height + k * r2, f * 0.08 * r2), r2 * 0.1, SnowmanLook.coal, soft: 0.3))
-                }
-            }
-        }
-        if parts >= 3 {
-            let s = grown(2)
-            let height = c2 + (c3 - c2) * s
-            // His hat sits half behind his head: drawn first, the head hides its lower half.
-            if dressed { out.append(SnowmanLook.dot(at(height + 0.5 * r3, -f * 0.05 * r3), r3 * 0.82 * dress, outfit.hat, soft: 0.12)) }
-            out.append(SnowmanLook.ball(at(height, 0), r3 * s))
-            if s > 0.75 {
-                func face(_ x: Float, _ y: Float) -> SIMD2<Float> { at(height + y * r3, (x + f * 0.16) * r3) }
-                for x: Float in [-0.3, 0.3] {
-                    out.append(SnowmanLook.dot(face(x, 0.18), r3 * 0.11, SnowmanLook.coal, soft: 0.2))
-                    out.append(SnowmanLook.dot(face(x + 0.04, 0.22), r3 * 0.035, SIMD3(1, 1, 1), soft: 0.4, alpha: 0.9))
-                }
-                for x: Float in [-0.48, 0.48] {
-                    out.append(SnowmanLook.dot(face(x, -0.08), r3 * 0.15, SnowmanLook.blush, soft: 1, alpha: 0.45))
-                }
-                for k in 0..<5 {
-                    let t = (Float(k) / 4 - 0.5) * 1.1
-                    let y: Float = -0.3 - 0.12 * max(1 - t * t * 3.3, 0) + 0.06
-                    out.append(SnowmanLook.dot(face(t * 0.42, y), r3 * 0.055, SnowmanLook.coal, soft: 0.35))
-                }
-                for k in 0..<4 {
-                    let t = Float(k) / 3
-                    out.append(SnowmanLook.dot(face(f * (0.1 + 0.62 * t), 0), r3 * (0.14 - 0.08 * t), SnowmanLook.carrot, soft: 0.2))
-                }
-            }
-            if dressed {
-                out.append(SnowmanLook.dot(at(height + (0.5 + 0.86 * dress) * r3, -f * 0.1 * r3), r3 * 0.24 * dress, SIMD3(0.98, 0.98, 1), soft: 0.5))
-                for k in 0..<9 {
-                    let t = Float(k) / 8 - 0.5
-                    out.append(SnowmanLook.dot(at(height + 0.56 * r3, (t * 1.6 - f * 0.05) * r3), r3 * 0.2 * dress, outfit.hat, soft: 0.25))
-                }
-                let neck = c2 + 0.82 * r2
-                for k in 0..<11 {
-                    let t = Float(k) / 10 - 0.5
-                    out.append(SnowmanLook.dot(at(neck - 0.1 * r2 * (1 - 4 * t * t), t * 1.3 * r2), r2 * 0.19 * dress, outfit.scarf, soft: 0.3))
-                }
-                for k in 0..<6 {
-                    let t = Float(k) / 5
-                    out.append(SnowmanLook.dot(at(neck - (0.15 + 0.55 * t) * r2 * dress, -f * (0.38 + 0.1 * t) * r2), r2 * 0.15 * dress, outfit.scarf, soft: 0.3))
-                }
-            }
-        }
-        return out
-    }
+    fileprivate func writeSnowmen(into buffer: UnsafeMutablePointer<Sprite>, from start: Int, capacity: Int) -> Int { start }
 }
 
 // MARK: Snowplow
@@ -5359,9 +5272,9 @@ extension SnowSimulation {
 
     /// What is drawn as whole pictures: the sausages' bases and the plow's body.
     var forkPictures: [PictureSprite] {
-        var pictures = sausages.map { sausage -> PictureSprite in
-            PictureSprite(picture: 8, anchor: sausage.position + sausage.up * -SausageRules.baseBelow, angle: sausage.angle, flipped: false)
-        }
+        var pictures = snowmanPictures
+        // The disc lies flat on the glass, whichever way the sausage leans: its picture's bottom is under its middle.
+        pictures += sausages.map { PictureSprite(picture: 8, anchor: $0.position - SIMD2(0, SausageRules.disc / 2), angle: 0, flipped: false) }
         if let plow, plow.shown {
             let u = PlowRules.unit
             let frame = Int(plow.rolled / 4) % 4
@@ -5376,14 +5289,16 @@ extension SnowSimulation {
 // MARK: Prank sausage
 
 private enum SausageRules {
-    static let baseBelow: Float = 1.2
-    static let baseHeight: Float = 12
-    static let baseWidth: Float = 30
-    static let points = 12
-    static let length: Float = 50
-    static let radius: Float = 6.4
-    static let most = 6
-    static let spritesEach = 64
+    /// The base is a round disc stuck flat to the screen, seen face on: the sausage sticks out of its middle.
+    static let disc: Float = 46
+    static let baseHeight: Float = 2
+    static let baseWidth: Float = disc
+    static let points = 14
+    static let length: Float = 74
+    static let radius: Float = 11
+    /// Only one at a time: a new one takes the old one's place.
+    static let most = 1
+    static let spritesEach = 96
     static let flight: Float = 1.1
     static let gravity: Float = 900
     static let spring: Float = 2500

@@ -20,15 +20,15 @@ use crate::wallpaper;
 
 /// The room as the menu shows it: what is going on, whether hosting it, and whether in one at all.
 static SHOWN: Mutex<(Option<String>, bool, bool)> = Mutex::new((None, false, false));
-/// A throw at this, instead of at a player, is a prank sausage for everyone else (fork addition): it goes as an
-/// ordinary throw, so the room passes it on and other versions of the app take it for a miss.
-const SAUSAGE: &str = "\u{1F32D}sausage";
+/// A throw at this and a player's id, instead of at a player, is a prank sausage for that player (fork addition): it goes
+/// as an ordinary throw, so the room passes it on and other versions of the app take it for a miss.
+const SAUSAGE: &str = "\u{1F32D}sausage:";
 /// Who sent the sausages that came since the snow's loop last asked.
 static SAUSAGES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Sends a prank sausage to everyone else in the room.
-pub fn send_sausage() {
-    play::throw(SAUSAGE);
+/// Sends a prank sausage to player `to`: only his screen shows it.
+pub fn send_sausage(to: &str) {
+    play::throw(&format!("{SAUSAGE}{to}"));
 }
 
 /// Who sent the sausages that came since this was last asked.
@@ -101,8 +101,10 @@ pub fn listen(room: &mut Room, now: f64) -> Vec<(String, String)> {
             Event::Joined { me } => Heard::Joined { me },
             Event::Player { id, name } => Heard::Player { id, name },
             Event::Left { id } => Heard::Left { id },
-            Event::Throw { from, at } if at == SAUSAGE => {
-                if let Ok(mut senders) = SAUSAGES.lock() {
+            Event::Throw { from, at } if at.starts_with(SAUSAGE) => {
+                if room.me() == Some(&at[SAUSAGE.len()..])
+                    && let Ok(mut senders) = SAUSAGES.lock()
+                {
                     senders.push(from);
                 }
                 continue;

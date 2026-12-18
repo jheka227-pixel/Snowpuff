@@ -383,7 +383,9 @@ final class PictureSnow {
         let point = SIMD2(Float(mouse.x - frame.minX), Float(mouse.y - frame.minY))
         // Fork: Option-Command-click on the wallpaper sends a sausage to the others in the room, or takes one away there.
         if NSEvent.modifierFlags.contains(.option) {
-            if !simulation.removeSausage(at: point) { SnowballRoom.shared.sendSausage() }
+            if !simulation.removeSausage(at: point), let player = fight?.player(at: point) {
+                SnowballRoom.shared.sendSausage(to: player)
+            }
             return
         }
         guard !simulation.windowFrames.contains(where: { point.x >= $0.x && point.x <= $0.z && point.y >= $0.y && point.y <= $0.w }) else { return }

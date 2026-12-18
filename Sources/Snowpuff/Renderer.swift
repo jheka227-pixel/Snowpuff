@@ -635,8 +635,8 @@ final class Renderer: NSObject, MTKViewDelegate {
         encoder.setRenderPipelineState(signPipeline)
         for drawn in pictures {
             guard let picture = forkPicture(drawn.picture) else { continue }
-            let width = drawn.flipped ? -picture.size.x : picture.size.x
-            var shape = SignUniforms(anchor: drawn.anchor, size: SIMD2(width, picture.size.y), angle: drawn.angle, ground: -1_000_000)
+            let width = (drawn.flipped ? -picture.size.x : picture.size.x) * drawn.scale
+            var shape = SignUniforms(anchor: drawn.anchor, size: SIMD2(width, picture.size.y * drawn.scale), angle: drawn.angle, ground: -1_000_000)
             encoder.setVertexBytes(&shape, length: MemoryLayout<SignUniforms>.stride, index: 0)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
             encoder.setFragmentBytes(&shape, length: MemoryLayout<SignUniforms>.stride, index: 0)

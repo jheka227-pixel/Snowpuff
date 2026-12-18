@@ -720,9 +720,12 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
             let snow_zones = building.then(|| screens.iter().flat_map(|screen| screen.snowman_zones()).collect::<Vec<_>>());
             // Fork addition: the prank sausage. Ctrl+Alt+click on a fight's desktop sends one to the others in the
             // room; one sent here flies onto the main display; Ctrl+Alt+click on it takes it away.
-            for _ in clicks::take_pranks() {
-                if room.me().is_some() {
-                    fight::send_sausage();
+            // Ctrl+Alt+click on a friend's snowman in the wallpaper sends him a sausage.
+            for point in clicks::take_pranks() {
+                if room.me().is_some()
+                    && let Some(to) = screens.iter().find_map(|screen| screen.player_at(point))
+                {
+                    fight::send_sausage(&to);
                 }
             }
             for from in fight::take_sausages() {

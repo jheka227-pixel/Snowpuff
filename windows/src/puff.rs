@@ -251,7 +251,7 @@ impl Puff {
         let eaves: Vec<Eaves> = surfaces
             .iter()
             .filter(|surface| surface.id != taskbar)
-            .map(|surface| Eaves { id: surface.id, frame: surface.frame, fronts: surface.blockers.clone() })
+            .map(|surface| Eaves { id: surface.id, frame: surface.frame, fronts: surface.cover.clone() })
             .collect();
         self.icicles.update(&eaves, interval, keep, false);
         self.focused = surfaces.iter().find(|surface| surface.id != taskbar).map(|surface| surface.frame);

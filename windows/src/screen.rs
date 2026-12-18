@@ -536,6 +536,17 @@ impl Screen {
         }
     }
 
+    /// The player whose snowman in the wallpaper is at `point`, in physical pixels on the shared desktop (fork addition).
+    pub fn player_at(&self, point: (i32, i32)) -> Option<String> {
+        let bounds = self.monitor.bounds;
+        if point.0 < bounds.left || point.0 >= bounds.right || point.1 < bounds.top || point.1 >= bounds.bottom {
+            return None;
+        }
+        let at = RECT { left: point.0, top: point.1, right: point.0, bottom: point.1 };
+        let place = dip_rect(&self.monitor, &at);
+        self.picture.as_ref()?.player_at([place[0], place[1]])
+    }
+
     /// A Ctrl-click at `point` in physical pixels on the shared desktop: a snowball into the picture there, if it is on
     /// this display and a fight is on. Returns whether it was taken.
     pub fn click_picture(&mut self, point: (i32, i32), now: f64) -> bool {

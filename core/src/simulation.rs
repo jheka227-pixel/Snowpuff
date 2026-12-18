@@ -809,7 +809,6 @@ impl SnowSimulation {
             + self.haunting.sprite_count()
             + self.rain.sprite_count()
             + self.fight.sprite_count()
-            + self.snowman_sprite_count()
             + self.plow_sprite_count()
             + self.sausage_sprite_count()
             + self.layers.iter().map(|layer| layer.spray.len() + layer.film.len()).sum::<usize>()
@@ -817,7 +816,7 @@ impl SnowSimulation {
 
     /// Anything drawn that moves: a leaf lying still is redrawn only as it settles, sinks or fades.
     fn moving(&self) -> bool {
-        self.sprite_count() - self.snowman_sprite_count() - self.plow_sprite_count() - self.sausage_sprite_count() > self.lying.len()
+        self.sprite_count() - self.plow_sprite_count() - self.sausage_sprite_count() > self.lying.len()
     }
 
     /// Floats the renderer needs per frame: each layer's surface, bed and what it is made of.
@@ -1124,7 +1123,6 @@ impl SnowSimulation {
             count += 1;
         }
         count += self.write_fight(&mut buffer[count..]);
-        count += self.write_snowmen(&mut buffer[count..]);
         count += self.write_plow(&mut buffer[count..]);
         count += self.write_sausages(&mut buffer[count..]);
         count + self.write_haunting(&mut buffer[count..])

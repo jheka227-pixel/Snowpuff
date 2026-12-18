@@ -299,6 +299,11 @@ impl Fight {
         true
     }
 
+    /// The player whose snowman is at a point (fork addition): whom a prank goes to.
+    pub fn player_at(&self, point: V2) -> Option<String> {
+        self.figures.iter().find(|(id, figure)| id.as_str() != BOT && figure.bot.contains(point)).map(|(id, _)| id.clone())
+    }
+
     /// The snowman at a point, and how near he is.
     pub fn figure_at(&self, point: V2) -> Option<f32> {
         self.figures.values().find(|figure| figure.bot.contains(point)).map(|figure| figure.bot.near())

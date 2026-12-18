@@ -9,7 +9,8 @@
 
 use std::f32::consts::PI;
 
-use super::{SnowSimulation, Sprite, WindowId};
+use super::plow::SNOWMAN_FIRST;
+use super::{PictureSprite, SnowSimulation, WindowId};
 use crate::geometry::V2;
 use crate::layer::Blend;
 
@@ -21,26 +22,18 @@ const DRESSED: u8 = 4;
 const POP: f32 = 0.42;
 /// How many may stand at once: the oldest crumbles to make room.
 const MOST: usize = 24;
-/// At most this many sprites a snowman.
-pub(super) const SPRITES_EACH: usize = 96;
+/// His pictures in `PLOW_PICTURES`: one, two and three balls, then dressed in each outfit.
+#[cfg(test)]
+const SNOWMAN_PICTURES: usize = 9;
+/// Each picture reaches this far below his feet, into the snow he stands in, in points at size one.
+const BELOW: f32 = 3.0;
 /// A window moving faster than this, in points a second, throws him off.
 const YANK: f32 = 2400.0;
 /// Snow that must lie where the first ball is rolled, in points.
 const ENOUGH: f32 = 1.2;
 
-/// Hat and scarf: each snowman gets one pair, and a click on a dressed one moves him to the next.
-const OUTFITS: [([f32; 3], [f32; 3]); 6] = [
-    ([0.86, 0.18, 0.24], [0.96, 0.92, 0.88]),
-    ([0.22, 0.42, 0.86], [0.98, 0.78, 0.26]),
-    ([0.18, 0.58, 0.38], [0.88, 0.22, 0.26]),
-    ([0.94, 0.48, 0.66], [0.62, 0.42, 0.88]),
-    ([0.98, 0.76, 0.22], [0.22, 0.52, 0.88]),
-    ([0.56, 0.36, 0.84], [0.96, 0.56, 0.72]),
-];
-const COAL: [f32; 3] = [0.07, 0.07, 0.09];
-const CARROT: [f32; 3] = [1.0, 0.5, 0.1];
-const TWIG: [f32; 3] = [0.4, 0.25, 0.13];
-const BLUSH: [f32; 3] = [1.0, 0.55, 0.62];
+/// The outfits his pictures come in: hat and scarf in six colours.
+const OUTFITS: usize = 6;
 
 #[derive(Clone, Debug)]
 pub(super) struct Snowman {
@@ -99,12 +92,13 @@ fn pop(t: f32) -> f32 {
     1.0 + 2.7 * t * t * t + 1.7 * t * t
 }
 
-/// The three balls' middles and radii, from his feet, for a bottom ball of radius `r`.
+/// The three balls' middles and radii, from his feet, for a bottom ball of radius `r`: each sits sunk into the one
+/// below, as his pictures draw them.
 fn balls(r: f32) -> [(f32, f32); 3] {
-    let (r1, r2, r3) = (r, 0.72 * r, 0.52 * r);
-    let c1 = 0.86 * r1;
-    let c2 = c1 + 0.8 * r1 + 0.62 * r2;
-    let c3 = c2 + 0.78 * r2 + 0.6 * r3;
+    let (r1, r2, r3) = (r, 0.74 * r, 0.6 * r);
+    let c1 = 0.9 * r1;
+    let c2 = c1 + 0.72 * r1 + 0.62 * r2;
+    let c3 = c2 + 0.68 * r2 + 0.7 * r3;
     [(c1, r1), (c2, r2), (c3, r3)]
 }
 
@@ -206,7 +200,7 @@ impl SnowSimulation {
             x: at.x - heap,
             parts: 0,
             age: 0.0,
-            outfit: seed as usize % OUTFITS.len(),
+            outfit: seed as usize % OUTFITS,
             facing: if seed & 1 == 0 { 1.0 } else { -1.0 },
             lean: 0.0,
             lean_velocity: 0.0,
@@ -223,7 +217,7 @@ impl SnowSimulation {
         let man = &self.snowmen.list[index];
         if man.parts >= DRESSED {
             let man = &mut self.snowmen.list[index];
-            man.outfit = (man.outfit + 1) % OUTFITS.len();
+            man.outfit = (man.outfit + 1) % OUTFITS;
             man.age = POP * 0.4;
             self.restyled = true;
             return true;
@@ -359,147 +353,19 @@ impl SnowSimulation {
             .reduce(f32::max)
     }
 
-    pub(super) fn snowman_sprite_count(&self) -> usize {
-        self.snowmen.list.len() * SPRITES_EACH
-    }
-
-    pub(super) fn write_snowmen(&self, buffer: &mut [Sprite]) -> usize {
-        let r = self.snowmen.radius();
-        let mut out = Vec::with_capacity(SPRITES_EACH);
-        let mut count = 0;
-        for man in self.snowmen.list.iter().filter(|man| man.shown && man.parts > 0) {
-            out.clear();
-            draw_snowman(man, r, &mut out);
-            for sprite in out.iter().take(SPRITES_EACH) {
-                if count >= buffer.len() {
-                    return count;
-                }
-                buffer[count] = *sprite;
-                count += 1;
-            }
-        }
-        count
-    }
-}
-
-fn ball(position: V2, size: f32, shade: f32) -> Sprite {
-    // A softness below zero sharpens the edge past what falling snow ever uses: crisp as packed snow.
-    Sprite { position, size, alpha: 1.0, soft: -0.55, tint: [0.88, 0.92, 1.0], tint_amount: shade, ..Sprite::default() }
-}
-
-fn dot(position: V2, size: f32, color: [f32; 3], soft: f32, alpha: f32) -> Sprite {
-    // Only the blush stays soft; everything else is sharpened like the balls.
-    // Never below -0.6: past it the edge's smoothstep turns inside out and the dot fills its whole quad.
-    let soft = if soft >= 1.0 { soft } else { (soft - 0.8).max(-0.55) };
-    Sprite { position, size: size.max(0.9), alpha, soft, tint: color, tint_amount: 1.0, ..Sprite::default() }
-}
-
-/// His sprites, back to front, for a bottom ball of radius `r`.
-fn draw_snowman(man: &Snowman, r: f32, out: &mut Vec<Sprite>) {
-    let parts = man.parts as usize;
-    let grown = |part: usize| -> f32 { if part + 1 < parts { 1.0 } else { pop(man.age / POP) } };
-    let [(c1, r1), (c2, r2), (c3, r3)] = balls(r);
-    // Leaning, what is higher is further over.
-    let at = |height: f32, x: f32| -> V2 { man.feet + V2::new(x + man.lean * height, height) };
-    let f = man.facing;
-    let (hat, scarf) = OUTFITS[man.outfit];
-    let dressed = parts > 3;
-    let dress = if dressed { grown(3) } else { 0.0 };
-
-    // Twig arms behind the middle ball, reaching up and out.
-    if dressed {
-        for side in [-1.0f32, 1.0] {
-            let from = V2::new(side * 0.7 * r2, c2 + 0.05 * r2);
-            let to = V2::new(side * (0.7 + 1.15 * dress) * r2, c2 + (0.05 + 0.75 * dress) * r2);
-            for k in 0..14 {
-                let t = k as f32 / 13.0;
-                let p = from + (to - from) * t;
-                out.push(dot(at(p.y, p.x), r * (0.075 - 0.02 * t), TWIG, 0.25, 1.0));
-            }
-            // Two fingers.
-            let tip = to;
-            for (dx, dy) in [(0.22, 0.26), (0.3, -0.02)] {
-                for k in 1..=4 {
-                    let t = k as f32 / 4.0;
-                    let p = tip + V2::new(side * dx * r2 * t * dress, dy * r2 * t * dress);
-                    out.push(dot(at(p.y, p.x), r * 0.05, TWIG, 0.25, 1.0));
-                }
-            }
-        }
-    }
-
-    // A soft shadow where he stands.
-    out.push(Sprite {
-        position: man.feet + V2::new(0.0, 0.15 * r1),
-        size: r1 * 1.05 * grown(0),
-        alpha: 0.18,
-        soft: 1.0,
-        tint: [0.35, 0.45, 0.62],
-        tint_amount: 1.0,
-        ..Sprite::default()
-    });
-    // The bottom ball.
-    let s = grown(0);
-    out.push(ball(at(c1 * s, 0.0), r1 * s, 0.0));
-    if parts >= 2 {
-        let s = grown(1);
-        let height = c1 + (c2 - c1) * s;
-        out.push(ball(at(height, 0.0), r2 * s, 0.0));
-        // Coal buttons.
-        if s > 0.8 {
-            for k in [0.25f32, -0.2] {
-                out.push(dot(at(height + k * r2, f * 0.08 * r2), r2 * 0.1, COAL, 0.3, 1.0));
-            }
-        }
-    }
-    if parts >= 3 {
-        let s = grown(2);
-        let height = c2 + (c3 - c2) * s;
-        // His hat sits half behind his head: drawn first, the head hides its lower half.
-        if dressed {
-            out.push(dot(at(height + 0.5 * r3, -f * 0.05 * r3), r3 * 0.82 * dress, hat, 0.12, 1.0));
-        }
-        out.push(ball(at(height, 0.0), r3 * s, 0.0));
-        if s > 0.75 {
-            let face = |x: f32, y: f32| at(height + y * r3, (x + f * 0.16) * r3);
-            // Eyes, with a glint.
-            for x in [-0.3f32, 0.3] {
-                out.push(dot(face(x, 0.18), r3 * 0.11, COAL, 0.2, 1.0));
-                out.push(dot(face(x + 0.04, 0.22), r3 * 0.035, [1.0; 3], 0.4, 0.9));
-            }
-            // Rosy cheeks.
-            for x in [-0.48f32, 0.48] {
-                out.push(dot(face(x, -0.08), r3 * 0.15, BLUSH, 1.0, 0.45));
-            }
-            // A smile of coal.
-            for k in 0..5 {
-                let t = (k as f32 / 4.0 - 0.5) * 1.1;
-                out.push(dot(face(t * 0.42, -0.3 - 0.12 * (1.0 - t * t * 3.3).max(0.0) + 0.06), r3 * 0.055, COAL, 0.35, 1.0));
-            }
-            // The carrot, pointing the way he looks.
-            for k in 0..4 {
-                let t = k as f32 / 3.0;
-                out.push(dot(face(f * (0.1 + 0.62 * t), 0.0), r3 * (0.14 - 0.08 * t), CARROT, 0.2, 1.0));
-            }
-        }
-        if dressed {
-            // The pompom, then the hat's brim over the forehead.
-            out.push(dot(at(height + (0.5 + 0.86 * dress) * r3, -f * 0.1 * r3), r3 * 0.24 * dress, [0.98, 0.98, 1.0], 0.5, 1.0));
-            for k in 0..9 {
-                let t = k as f32 / 8.0 - 0.5;
-                out.push(dot(at(height + 0.56 * r3, (t * 1.6 - f * 0.05) * r3), r3 * 0.2 * dress, hat, 0.25, 1.0));
-            }
-            // The scarf round his neck, its end hanging down.
-            let neck = c2 + 0.82 * r2;
-            for k in 0..11 {
-                let t = k as f32 / 10.0 - 0.5;
-                out.push(dot(at(neck - 0.1 * r2 * (1.0 - 4.0 * t * t), t * 1.3 * r2), r2 * 0.19 * dress, scarf, 0.3, 1.0));
-            }
-            for k in 0..6 {
-                let t = k as f32 / 5.0;
-                out.push(dot(at(neck - (0.15 + 0.55 * t) * r2 * dress, -f * (0.38 + 0.1 * t) * r2), r2 * 0.15 * dress, scarf, 0.3, 1.0));
-            }
-        }
+    /// His picture: how far built and dressed, where the middle of its bottom is, leaning with his window and facing
+    /// the way he looks, and a touch bigger as a part pops on.
+    pub(super) fn snowman_pictures(&self) -> impl Iterator<Item = PictureSprite> + '_ {
+        let size = self.snowmen.size.clamp(0.5, 2.0);
+        self.snowmen.list.iter().filter(|man| man.shown && man.parts > 0).map(move |man| {
+            let picture = SNOWMAN_FIRST + if man.parts > 3 { 3 + man.outfit } else { man.parts as usize - 1 };
+            let angle = -man.lean.atan();
+            let swell = if man.age < POP * 1.4 { 0.9 + 0.1 * pop(man.age / POP) } else { 1.0 };
+            let (sin, cos) = angle.sin_cos();
+            let down = -BELOW * size;
+            let anchor = man.feet + V2::new(-down * sin, down * cos);
+            PictureSprite { picture, anchor, angle, flipped: man.facing < 0.0, scale: size * swell }
+        })
     }
 }
 
@@ -540,9 +406,9 @@ mod tests {
         let outfit = sim.snowmen.list[0].outfit;
         assert!(sim.build_snowman(feet + V2::new(0.0, 10.0)));
         assert_ne!(sim.snowmen.list[0].outfit, outfit);
-        let mut buffer = vec![Sprite::default(); sim.snowman_sprite_count()];
-        let drawn = sim.write_snowmen(&mut buffer);
-        assert!(drawn > 30 && drawn <= SPRITES_EACH, "{drawn}");
+        let pictures: Vec<PictureSprite> = sim.snowman_pictures().collect();
+        assert_eq!(pictures.len(), 1);
+        assert!(pictures[0].picture >= SNOWMAN_FIRST + 3, "dressed");
     }
 
     #[test]
@@ -575,43 +441,18 @@ mod tests {
     }
 
     #[test]
-    fn sprites_fit_their_count() {
+    fn each_stage_has_its_picture() {
         let mut sim = snowy();
         click(&mut sim, 400.0);
-        assert!(sim.sprite_count() >= SPRITES_EACH);
-        let mut buffer = vec![Sprite::default(); sim.sprite_count()];
-        let written = sim.write_sprites(&mut buffer);
-        assert!(written <= buffer.len());
-    }
-}
-
-#[cfg(test)]
-mod preview {
-    use super::*;
-
-    /// Writes the sprites of snowmen at each stage, for looking at: cargo test dump_snowmen -- --ignored
-    #[test]
-    #[ignore]
-    fn dump_snowmen() {
-        let mut lines = Vec::new();
-        for (stage, lean, outfit, facing) in
-            [(1u8, 0.0, 0, 1.0), (2, 0.0, 0, 1.0), (3, 0.0, 0, 1.0), (4, 0.0, 0, 1.0), (4, 0.0, 1, -1.0), (4, 0.25, 3, 1.0), (4, 0.0, 4, -1.0)]
-        {
-            let man =
-                Snowman { layer: 0, x: 0.0, parts: stage, age: 5.0, outfit, facing, lean, lean_velocity: 0.0, feet: V2::new(0.0, 0.0), shown: true };
-            let mut out = Vec::new();
-            draw_snowman(&man, RADIUS, &mut out);
-            let sprites: Vec<String> = out
-                .iter()
-                .map(|s| {
-                    format!(
-                        "[{},{},{},{},{},{},{},{},{}]",
-                        s.position.x, s.position.y, s.size, s.alpha, s.soft, s.tint_amount, s.tint[0], s.tint[1], s.tint[2]
-                    )
-                })
-                .collect();
-            lines.push(format!("[{}]", sprites.join(",")));
+        let feet = sim.snowmen.list[0].feet;
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            sim.tend_snowmen(1.0);
+            seen.push(sim.snowman_pictures().next().unwrap().picture);
+            sim.build_snowman(feet + V2::new(0.0, 10.0));
         }
-        std::fs::write("/tmp/snowmen.json", format!("[{}]", lines.join(","))).unwrap();
+        assert_eq!(seen[..3], [SNOWMAN_FIRST, SNOWMAN_FIRST + 1, SNOWMAN_FIRST + 2]);
+        assert!(seen[3] >= SNOWMAN_FIRST + 3 && seen[3] < SNOWMAN_FIRST + SNOWMAN_PICTURES);
+        assert!(super::super::PLOW_PICTURES[seen[3]].starts_with("snowman-4-"));
     }
 }

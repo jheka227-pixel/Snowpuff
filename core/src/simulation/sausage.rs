@@ -13,19 +13,20 @@ use crate::geometry::V2;
 
 /// The base's picture, in `PLOW_PICTURES`.
 pub(super) const BASE_PICTURE: usize = 8;
-/// The base's picture reaches this far below where it stands, in points.
-const BASE_BELOW: f32 = 1.2;
-/// How tall and wide the base is, in points: the sausage stands on its top.
-const BASE_HEIGHT: f32 = 12.0;
-const BASE_WIDTH: f32 = 30.0;
+/// The base is a round disc stuck flat to the screen, seen face on, this many points across: the sausage sticks out of
+/// its middle.
+const DISC: f32 = 46.0;
+/// How far from the disc's middle the sausage starts, in points.
+const BASE_HEIGHT: f32 = 2.0;
+const BASE_WIDTH: f32 = DISC;
 /// The sausage: its points, its length and how thick it is.
-const POINTS: usize = 12;
-const LENGTH: f32 = 50.0;
-const RADIUS: f32 = 6.4;
-/// How many may be stuck about at once.
-const MOST: usize = 6;
+const POINTS: usize = 14;
+const LENGTH: f32 = 74.0;
+const RADIUS: f32 = 11.0;
+/// Only one at a time: a new one takes the old one's place.
+const MOST: usize = 1;
 /// Sprites one takes, at most.
-pub(super) const SAUSAGE_SPRITES: usize = 64;
+pub(super) const SAUSAGE_SPRITES: usize = 96;
 /// Seconds the flight takes.
 const FLIGHT: f32 = 1.1;
 const GRAVITY: f32 = 900.0;
@@ -254,8 +255,8 @@ impl SnowSimulation {
     /// The bases, as pictures.
     pub(super) fn sausage_pictures(&self) -> impl Iterator<Item = PictureSprite> + '_ {
         self.sausages.iter().map(|sausage| {
-            let down = sausage.up() * -BASE_BELOW;
-            PictureSprite { picture: BASE_PICTURE, anchor: sausage.position + down, angle: sausage.angle, flipped: false, scale: 1.0 }
+            // The disc lies flat on the glass, whichever way the sausage leans: its picture's bottom is under its middle.
+            PictureSprite { picture: BASE_PICTURE, anchor: sausage.position - V2::new(0.0, DISC / 2.0), angle: 0.0, flipped: false, scale: 1.0 }
         })
     }
 }
@@ -488,8 +489,8 @@ mod tests {
         assert!(sim.write_sprites(&mut buffer) <= buffer.len());
         let mut own = vec![Sprite::default(); SAUSAGE_SPRITES * 2];
         let drawn = sim.write_sausages(&mut own);
-        assert!(drawn > 40 && drawn <= SAUSAGE_SPRITES * 2, "{drawn}");
-        assert_eq!(sim.sausage_pictures().count(), 2);
+        assert!(drawn > 40 && drawn <= SAUSAGE_SPRITES, "{drawn}");
+        assert_eq!(sim.sausage_pictures().count(), 1, "a new one takes the old one's place");
     }
 
     #[test]
@@ -538,12 +539,11 @@ mod tests {
                         )
                     })
                     .collect();
-                let down = s.up() * -BASE_BELOW;
                 frames.push(format!(
                     "{{\"base\":[{},{},{}],\"cursor\":[{},{}],\"sprites\":[{}]}}",
-                    s.position.x + down.x,
-                    s.position.y + down.y,
-                    s.angle,
+                    s.position.x,
+                    s.position.y - DISC / 2.0,
+                    0.0,
                     cursor.x,
                     cursor.y,
                     sprites.join(",")

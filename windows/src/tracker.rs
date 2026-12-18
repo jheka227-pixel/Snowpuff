@@ -305,6 +305,11 @@ impl Tracker {
     /// area in physical pixels, `size` the overlay's size in DIPs. Windows whose snow lies on another display only hide
     /// snow here.
     pub fn surfaces(&self, name: &str, area: &RECT, size: (u32, u32)) -> Vec<WindowSurface> {
+        // Fork: what covers a window takes in the strip under its bottom edge too, where its icicles hang, so a window
+        // brought in front hides them.
+        fn hung_below(frame: &Rect) -> Rect {
+            Rect { x: frame.x, y: frame.y - 40.0, width: frame.width, height: frame.height + 40.0 }
+        }
         let (width, height) = (size.0 as f32, size.1 as f32);
         let sy = height / (area.bottom - area.top).max(1) as f32;
         let mut blockers: Vec<Rect> = Vec::new();
@@ -335,7 +340,7 @@ impl Tracker {
                     id: window.id,
                     frame,
                     blockers: blockers.iter().filter(|b| intersects(b, &region)).copied().collect(),
-                    cover: blockers.iter().filter(|b| intersects(b, &frame)).copied().collect(),
+                    cover: blockers.iter().filter(|b| intersects(b, &hung_below(&frame))).copied().collect(),
                     corner_radius: radius,
                     corner_exponent: 2.0,
                 });
@@ -356,7 +361,7 @@ impl Tracker {
                 id: MARQUEE,
                 frame,
                 blockers: blockers.iter().filter(|b| intersects(b, &region)).copied().collect(),
-                cover: blockers.iter().filter(|b| intersects(b, &frame)).copied().collect(),
+                cover: blockers.iter().filter(|b| intersects(b, &hung_below(&frame))).copied().collect(),
                 corner_radius: 0.0,
                 corner_exponent: 2.0,
             });
