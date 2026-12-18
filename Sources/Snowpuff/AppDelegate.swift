@@ -800,8 +800,21 @@ extension AppDelegate {
         }
         let center = NotificationCenter.default
         parts.battleObservers.append(center.addObserver(forName: SnowballRoom.buried, object: nil, queue: .main) { [weak self] _ in
-            guard let snow = self?.mainSnow else { return }
-            snow.simulation.avalanche()
+            let effects = SnowballRoom.shared.battle.takeEffects()
+            guard let snow = self?.mainSnow, !effects.isEmpty else { return }
+            let simulation = snow.simulation
+            for effect in effects {
+                switch effect {
+                case .bigHit: simulation.bigHit()
+                case .frost: simulation.coverScreen(.frost, seconds: 14)
+                case let .cracks(count): simulation.crackGlass(count)
+                case .avalanche:
+                    simulation.avalanche()
+                    simulation.quake()
+                case .whiteout: simulation.coverScreen(.whiteout, seconds: 12)
+                case .sausageRain: simulation.rainSausages(8)
+                }
+            }
             snow.stir()
         })
         parts.battleObservers.append(center.addObserver(forName: SnowballRoom.giftDue, object: nil, queue: .main) { [weak self] _ in

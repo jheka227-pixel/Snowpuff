@@ -11,6 +11,8 @@ mod fight;
 mod fireworks;
 mod ghosts;
 mod gift;
+mod havoc;
+pub use havoc::VeilKind;
 mod neighbours;
 mod picture;
 mod plow;
@@ -563,6 +565,7 @@ pub struct SnowSimulation {
     /// Sausages a friend sent in the snowball fight (fork addition).
     sausages: Vec<sausage::Sausage>,
     gift: Option<gift::Gift>,
+    havoc: havoc::Havoc,
 }
 
 /// Where the New Year's tree stands, its trunk this far from the left edge of the screen.
@@ -622,6 +625,7 @@ impl SnowSimulation {
             plow: None,
             sausages: Vec::new(),
             gift: None,
+            havoc: havoc::Havoc::default(),
             air: Air {
                 flakes: Vec::new(),
                 grains: Vec::new(),
@@ -814,6 +818,7 @@ impl SnowSimulation {
             + self.fight.sprite_count()
             + self.plow_sprite_count()
             + self.sausage_sprite_count()
+            + self.havoc.sprite_count()
             + self.layers.iter().map(|layer| layer.spray.len() + layer.film.len()).sum::<usize>()
     }
 
@@ -922,6 +927,7 @@ impl SnowSimulation {
         self.tend_plow(dt);
         self.tend_sausages(dt, cursor);
         self.tend_gift(dt);
+        self.tend_havoc(dt, cursor);
         self.tend_picture(dt);
         self.tend_leaves(dt);
         if self.next_mode.is_some()
@@ -959,6 +965,7 @@ impl SnowSimulation {
             || self.plow.is_some()
             || self.sausages_lively()
             || self.gift_lively()
+            || self.havoc.busy()
             || self.fireworks.as_ref().is_some_and(|fireworks| !fireworks.is_empty());
         // The steady trickle off window corners is a few tiny grains at a time; they read fine at the calm rate.
         let flying = air.grains.len() > 24 || air.clock < self.scattered_until || air.slide_wind.abs() > 20.0;
@@ -1130,6 +1137,7 @@ impl SnowSimulation {
         count += self.write_fight(&mut buffer[count..]);
         count += self.write_plow(&mut buffer[count..]);
         count += self.write_sausages(&mut buffer[count..]);
+        count += self.write_havoc(&mut buffer[count..]);
         count + self.write_haunting(&mut buffer[count..])
     }
 

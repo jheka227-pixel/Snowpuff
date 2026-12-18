@@ -15,16 +15,20 @@ use crate::geometry::V2;
 pub(super) const BASE_PICTURE: usize = 8;
 /// The base is a round disc stuck flat to the screen, seen face on, this many points across: the sausage sticks out of
 /// its middle.
-const DISC: f32 = 46.0;
+const DISC: f32 = 84.0;
+/// The disc's picture is drawn this many points across at its own size.
+const DISC_PICTURE: f32 = 46.0;
 /// How far from the disc's middle the sausage starts, in points.
 const BASE_HEIGHT: f32 = 2.0;
 const BASE_WIDTH: f32 = DISC;
 /// The sausage: its points, its length and how thick it is.
 const POINTS: usize = 14;
-const LENGTH: f32 = 74.0;
-const RADIUS: f32 = 11.0;
+const LENGTH: f32 = 150.0;
+const RADIUS: f32 = 20.0;
 /// Only one at a time: a new one takes the old one's place.
 const MOST: usize = 1;
+/// A rain of them leaves this many at the most.
+const RAIN_MOST: usize = 8;
 /// Sprites one takes, at most.
 pub(super) const SAUSAGE_SPRITES: usize = 96;
 /// Seconds the flight takes.
@@ -64,6 +68,11 @@ pub(super) struct Sausage {
 impl Sausage {
     fn up(&self) -> V2 {
         V2::new(-self.angle.sin(), self.angle.cos())
+    }
+
+    /// The way the sausage hangs from the base: down, as the base is turned.
+    fn down(&self) -> V2 {
+        -self.up()
     }
 
     /// Where the sausage meets the base's top.
@@ -115,13 +124,30 @@ impl SnowSimulation {
             cursor: None,
             motion: f32::MAX,
         };
-        let (root, up) = (sausage.root(), sausage.up());
+        let (root, down) = (sausage.root(), sausage.down());
         for i in 0..POINTS {
-            sausage.points[i] = root + up * (LENGTH * i as f32 / (POINTS - 1) as f32);
+            sausage.points[i] = root + down * (LENGTH * i as f32 / (POINTS - 1) as f32);
         }
         sausage.previous = sausage.points;
         self.sausages.push(sausage);
         self.restyled = true;
+    }
+
+    /// Sausages rain down all over the screen (fork chaos): `count` of them, from above, eight at the most.
+    pub fn rain_sausages(&mut self, count: usize) {
+        for k in 0..count {
+            let (width, height) = (self.width, self.height);
+            let x = width * (k as f32 + 0.5) / count as f32;
+            let from = V2::new(x + self.air.random.range(-80.0, 80.0), height + 120.0 + self.air.random.range(0.0, 200.0));
+            let kept: Vec<Sausage> = std::mem::take(&mut self.sausages);
+            self.send_sausage(Some(from));
+            let new = self.sausages.pop().expect("sent");
+            self.sausages = kept;
+            self.sausages.push(new);
+            while self.sausages.len() > RAIN_MOST {
+                self.sausages.remove(0);
+            }
+        }
     }
 
     pub fn sausage_count(&self) -> usize {
@@ -256,7 +282,13 @@ impl SnowSimulation {
     pub(super) fn sausage_pictures(&self) -> impl Iterator<Item = PictureSprite> + '_ {
         self.sausages.iter().map(|sausage| {
             // The disc lies flat on the glass, whichever way the sausage leans: its picture's bottom is under its middle.
-            PictureSprite { picture: BASE_PICTURE, anchor: sausage.position - V2::new(0.0, DISC / 2.0), angle: 0.0, flipped: false, scale: 1.0 }
+            PictureSprite {
+                picture: BASE_PICTURE,
+                anchor: sausage.position - V2::new(0.0, DISC / 2.0),
+                angle: 0.0,
+                flipped: false,
+                scale: DISC / DISC_PICTURE,
+            }
         })
     }
 }
@@ -298,7 +330,7 @@ fn step_sausage(sausage: &mut Sausage, dt: f32, cursor: V2, speed: V2) -> bool {
 
     // The sausage: a chain of points, each pulled toward where it would stand straight off the base, so it lags and
     // swings as the base moves or the cursor knocks it, and springs back.
-    let (root, up) = (sausage.root(), sausage.up());
+    let (root, up) = (sausage.root(), sausage.down());
     let segment = LENGTH / (POINTS - 1) as f32;
     // Flying, it keeps straight; it goes soft once it sticks.
     if !sausage.stuck() {

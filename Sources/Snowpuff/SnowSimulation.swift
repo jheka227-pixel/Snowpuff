@@ -674,9 +674,9 @@ final class SnowSimulation {
     /// How far the whole scene is jolted, as if the screen it is on had been hit by a snowball.
     var shake: SIMD2<Float> {
         let since = Float(clock - hitAt)
-        guard since < 0.5 else { return .zero }
+        guard since < 0.5 else { return quakeShake }
         let amount = 7 * exp(-since * 9)
-        return SIMD2(sin(since * 90) * amount, cos(since * 77) * amount * 0.6)
+        return SIMD2(sin(since * 90) * amount, cos(since * 77) * amount * 0.6) + quakeShake
     }
     private var nextGhost: Double = 0
     var halloween = false {
@@ -713,6 +713,12 @@ final class SnowSimulation {
     fileprivate var plow: ForkPlow?
     fileprivate var sausages: [ForkSausage] = []
     fileprivate var gift: ForkGift?
+    /// Fork chaos: the frost or blizzard over the screen, cracks in the glass, how long a quake still shakes, and the
+    /// shields around snowmen in the picture (middle, how big, how near).
+    fileprivate var veil: ForkVeil?
+    fileprivate var cracks: [ForkCrack] = []
+    fileprivate var quakeLeft: Float = 0
+    var shields: [(SIMD2<Float>, Float, Float)] = [] { didSet { if !shields.isEmpty || !oldValue.isEmpty { restyled = true } } }
     /// The modes waiting for the gust to clear the screen, so one kind never turns into the other in sight.
     private var nextMode: [Mode]?
     private var switchedAt: Double = 0
@@ -4703,7 +4709,7 @@ struct PictureSprite {
 /// The pictures in the app's resources, as PNGs drawn four pixels to a point.
 let forkPictureNames = ["truck-0", "truck-1", "truck-2", "truck-3", "snowcat-0", "snowcat-1", "snowcat-2", "snowcat-3", "sausage-base",
                         "snowman-1", "snowman-2", "snowman-3", "snowman-4-0", "snowman-4-1", "snowman-4-2", "snowman-4-3", "snowman-4-4",
-                        "snowman-4-5", "gift"]
+                        "snowman-4-5", "gift", "crack-0", "crack-1", "crack-2"]
 /// Where the snowmen's pictures start: one, two and three balls, then dressed in each of six outfits.
 private let snowmanFirstPicture = 9
 
@@ -5283,13 +5289,14 @@ extension SnowSimulation {
     var forkPictures: [PictureSprite] {
         var pictures = snowmanPictures
         // The disc lies flat on the glass, whichever way the sausage leans: its picture's bottom is under its middle.
-        pictures += sausages.map { PictureSprite(picture: 8, anchor: $0.position - SIMD2(0, SausageRules.disc / 2), angle: 0, flipped: false) }
+        pictures += sausages.map { PictureSprite(picture: 8, anchor: $0.position - SIMD2(0, SausageRules.disc / 2), angle: 0, flipped: false, scale: SausageRules.disc / SausageRules.discPicture) }
         if let gift {
             // Falling it sways; on the drift it bobs a little, as if breathing magic.
             let angle = gift.landed ? sin(gift.sinceLanded * 3) * 0.04 : cos(gift.age * 1.7) * 0.25
             let bob: Float = gift.landed ? 1 + abs(sin(gift.sinceLanded * 3)) * 0.04 : 1
             pictures.append(PictureSprite(picture: 18, anchor: gift.position, angle: angle, flipped: false, scale: bob))
         }
+        pictures += havocPictures
         if let plow, plow.shown {
             let u = PlowRules.unit
             let frame = Int(plow.rolled / 4) % 4
@@ -5305,12 +5312,14 @@ extension SnowSimulation {
 
 private enum SausageRules {
     /// The base is a round disc stuck flat to the screen, seen face on: the sausage sticks out of its middle.
-    static let disc: Float = 46
+    static let disc: Float = 84
+    /// The disc's picture is this many points across at its own size.
+    static let discPicture: Float = 46
     static let baseHeight: Float = 2
     static let baseWidth: Float = disc
     static let points = 14
-    static let length: Float = 74
-    static let radius: Float = 11
+    static let length: Float = 150
+    static let radius: Float = 20
     /// Only one at a time: a new one takes the old one's place.
     static let most = 1
     static let spritesEach = 96
@@ -5345,7 +5354,7 @@ fileprivate final class ForkSausage {
         points = []
         previous = []
         let root = self.root, up = self.up
-        points = (0..<SausageRules.points).map { root + up * (SausageRules.length * Float($0) / Float(SausageRules.points - 1)) }
+        points = (0..<SausageRules.points).map { root - up * (SausageRules.length * Float($0) / Float(SausageRules.points - 1)) }
         previous = points
     }
 
@@ -5454,7 +5463,7 @@ extension SnowSimulation {
                 sausage.spin = -turn * 6
                 let root = sausage.root, up = sausage.up
                 let segment = SausageRules.length / Float(points - 1)
-                for i in 0..<points { sausage.points[i] = root + up * (segment * Float(i)) }
+                for i in 0..<points { sausage.points[i] = root - up * (segment * Float(i)) }
                 // The sausage whips on with the slap.
                 for i in 1..<points {
                     sausage.previous[i] = sausage.points[i] - SIMD2(turn * 2.2 * Float(i) / Float(points), 0)
@@ -5472,7 +5481,7 @@ extension SnowSimulation {
         let segment = SausageRules.length / Float(points - 1)
         // Flying, it keeps straight; it goes soft once it sticks.
         guard sausage.stuck else {
-            for i in 0..<points { sausage.points[i] = root + up * (segment * Float(i)) }
+            for i in 0..<points { sausage.points[i] = root - up * (segment * Float(i)) }
             sausage.previous = sausage.points
             return stuckNow
         }
@@ -5480,7 +5489,8 @@ extension SnowSimulation {
             let p = sausage.points[i]
             let moved = (p - sausage.previous[i]) * 0.985
             // A spring toward standing straight, stiffer near the base and looser toward the tip.
-            let target = root + up * (segment * Float(i))
+            // Fork: it hangs down from the disc.
+            let target = root - up * (segment * Float(i))
             let spring = (target - p) * (SausageRules.spring * (1 - 0.55 * Float(i) / Float(points)) * dt * dt)
             sausage.previous[i] = p
             sausage.points[i] = p + moved + spring
@@ -5574,12 +5584,13 @@ extension SnowSimulation {
     }
 
     /// The fork's sprites after the rest, and how many it may add.
-    fileprivate var forkSpriteCount: Int { snowmanSpriteCount + (plow == nil ? 0 : 4) + sausageSpriteCount }
+    fileprivate var forkSpriteCount: Int { snowmanSpriteCount + (plow == nil ? 0 : 4) + sausageSpriteCount + havocSpriteCount }
 
     fileprivate func writeForkSprites(into buffer: UnsafeMutablePointer<Sprite>, from start: Int, capacity: Int) -> Int {
         var count = writeSnowmen(into: buffer, from: start, capacity: capacity)
         count = writePlow(into: buffer, from: count, capacity: capacity)
-        return writeSausages(into: buffer, from: count, capacity: capacity)
+        count = writeSausages(into: buffer, from: count, capacity: capacity)
+        return writeHavoc(into: buffer, from: count, capacity: capacity)
     }
 
     fileprivate func tendFork(dt: Float, cursor: SIMD2<Float>) {
@@ -5587,9 +5598,10 @@ extension SnowSimulation {
         tendPlow(dt: dt)
         tendSausages(dt: dt, cursor: cursor)
         tendGift(dt: dt)
+        tendHavoc(dt: dt, cursor: cursor)
     }
 
-    fileprivate var forkBusy: Bool { plow != nil || sausagesLively || gift.map { !$0.landed || $0.sinceLanded < 1 } ?? false }
+    fileprivate var forkBusy: Bool { plow != nil || sausagesLively || veil != nil || !cracks.isEmpty || quakeLeft > 0 || !shields.isEmpty || gift.map { !$0.landed || $0.sinceLanded < 1 } ?? false }
 }
 
 // MARK: Magic gift and avalanche (fork addition, as core/src/simulation/gift.rs)
@@ -5665,5 +5677,242 @@ extension SnowSimulation {
             gift.landed = true
         }
         self.gift = gift
+    }
+}
+
+// MARK: Chaos (fork addition, as core/src/simulation/havoc.rs)
+
+enum VeilKind { case frost, whiteout }
+
+fileprivate struct ForkVeil {
+    let kind: VeilKind
+    let columns: Int
+    let rows: Int
+    var cover: [Float]
+    var delay: [Float]
+    var sparkles: [(SIMD2<Float>, Float)]
+    var age: Float = 0
+    let life: Float
+    var cursor: SIMD2<Float>?
+}
+
+fileprivate struct ForkCrack {
+    let at: SIMD2<Float>
+    let picture: Int
+    let angle: Float
+    var age: Float = 0
+}
+
+private enum HavocRules {
+    static let crackPicture = 19
+    static let crackSize: Float = 160
+    static let crackScale: Float = 2.2
+    static let crackLife: Float = 6
+    static let cell: Float = 70
+    static let covering: Float = 0.8
+    static let rub: Float = 70
+    static let quake: Float = 2.2
+}
+
+extension SnowSimulation {
+    /// A super snowball smacked into the screen: snow plastered all over the glass, the scene jolted hard.
+    func bigHit() {
+        shatter(at: SIMD2(width * 0.5, height * 0.55), scale: 2.6, jolts: true)
+        for _ in 0..<4 {
+            shatter(at: SIMD2(random.range(0.12, 0.88) * width, random.range(0.2, 0.85) * height), scale: 1.4, jolts: false)
+        }
+        stirred()
+    }
+
+    /// The screen freezes over, or whites out, for `seconds`: rubbing with the cursor clears it.
+    func coverScreen(_ kind: VeilKind, seconds: Float) {
+        let cell = HavocRules.cell
+        let columns = Int((width / cell).rounded(.up)) + 1, rows = Int((height / cell).rounded(.up)) + 1
+        let middle = SIMD2(width / 2, height / 2)
+        let reach = max(forkLength(middle), 1)
+        var delay: [Float] = [], sparkles: [(SIMD2<Float>, Float)] = []
+        for row in 0..<rows {
+            for column in 0..<columns {
+                let at = SIMD2(Float(column) * cell, Float(row) * cell)
+                let fromMiddle: Float = forkLength(at - middle) / reach
+                let t: Float = kind == .frost ? 1 - min(fromMiddle, 1) : at.x / max(width, 1)
+                delay.append(t * HavocRules.covering + random.range(0, 0.15))
+                if kind == .frost {
+                    for _ in 0..<3 {
+                        let offset = SIMD2(random.range(-cell, cell), random.range(-cell, cell)) * 0.5
+                        sparkles.append((at + offset, random.range(1.2, 3.2)))
+                    }
+                }
+            }
+        }
+        self.veil = ForkVeil(kind: kind, columns: columns, rows: rows, cover: Array(repeating: 1, count: columns * rows), delay: delay,
+                             sparkles: sparkles, life: seconds)
+        stirred()
+    }
+
+    /// The glass cracks where `count` shots struck it.
+    func crackGlass(_ count: Int) {
+        for _ in 0..<count {
+            let at = SIMD2(random.range(0.15, 0.85) * width, random.range(0.2, 0.8) * height)
+            let picture = HavocRules.crackPicture + Int(random.next() * 3) % 3
+            cracks.append(ForkCrack(at: at, picture: picture, angle: random.range(-0.6, 0.6)))
+            shatter(at: at, scale: 0.8, jolts: true)
+        }
+        while cracks.count > 6 { cracks.removeFirst() }
+        stirred()
+    }
+
+    /// A snowquake: the screen shakes, and the snow on every window is thrown off.
+    func quake() {
+        quakeLeft = HavocRules.quake
+        for ledge in ledgeList { shed(ledge, share: 1, velocity: SIMD2(0, 60), asLeaves: true) }
+        crumbleSnowmen(direction: 0)
+        stirred()
+    }
+
+    /// Sausages rain down all over the screen, eight at the most.
+    func rainSausages(_ count: Int) {
+        for k in 0..<count {
+            let x = width * (Float(k) + 0.5) / Float(count) + random.range(-80, 80)
+            let from = SIMD2(x, height + 120 + random.range(0, 200))
+            let to = SIMD2(random.range(0.08, 0.92) * width, random.range(0.2, 0.85) * height)
+            sausages.append(ForkSausage(from: from, to: to, angle: random.range(-1, 1), spin: (to.x > from.x ? -1 : 1) * random.range(7, 12)))
+            while sausages.count > 8 { sausages.removeFirst() }
+        }
+        restyled = true
+        stirred()
+    }
+
+    fileprivate var quakeShake: SIMD2<Float> {
+        guard quakeLeft > 0 else { return .zero }
+        let amount = 16 * min(quakeLeft / HavocRules.quake, 1)
+        let t = Float(clock)
+        return SIMD2(sin(t * 61) * amount, cos(t * 47) * amount * 0.7)
+    }
+
+    fileprivate var havocSpriteCount: Int {
+        (veil.map { $0.cover.count * 2 + $0.sparkles.count } ?? 0) + shields.count * 30
+    }
+
+    fileprivate var havocPictures: [PictureSprite] {
+        cracks.map { crack in
+            let down = HavocRules.crackSize * HavocRules.crackScale / 2
+            let anchor = crack.at + SIMD2(down * sin(crack.angle), -down * cos(crack.angle))
+            return PictureSprite(picture: crack.picture, anchor: anchor, angle: crack.angle, flipped: false, scale: HavocRules.crackScale)
+        }
+    }
+
+    fileprivate func tendHavoc(dt: Float, cursor: SIMD2<Float>) {
+        if quakeLeft > 0 { quakeLeft = max(quakeLeft - dt, 0) }
+        var fallen: [SIMD2<Float>] = []
+        for i in cracks.indices { cracks[i].age += dt }
+        cracks.removeAll { crack in
+            guard crack.age > HavocRules.crackLife else { return false }
+            fallen.append(crack.at)
+            return true
+        }
+        for at in fallen {
+            for _ in 0..<40 where motes.count < maxMotes {
+                let spread: Float = HavocRules.crackSize * HavocRules.crackScale * 0.35
+                let offset = SIMD2<Float>(random.range(-1, 1), random.range(-1, 1)) * spread
+                motes.append(Mote(position: at + offset, velocity: SIMD2(random.range(-60, 60), random.range(-40, 80)),
+                                  size: random.range(2, 5), alpha: 0.85, life: random.range(0.8, 1.6)))
+            }
+        }
+        guard var veil else { return }
+        veil.age += dt
+        let cell = HavocRules.cell, reach = HavocRules.rub
+        let last = veil.cursor.flatMap { forkLength(cursor - $0) < 400 ? $0 : nil } ?? cursor
+        let moved = forkLength(cursor - last)
+        veil.cursor = cursor
+        if moved > 0.5 {
+            let rub = min(moved / 30, 1) * (veil.kind == .frost ? 0.9 : 1.2)
+            let steps = max(Int((moved / (reach * 0.5)).rounded(.up)), 1)
+            for k in 0...steps {
+                let at = last + (cursor - last) * (Float(k) / Float(steps))
+                let c0 = max(Int(((at.x - reach) / cell).rounded(.down)), 0), c1 = min(Int(((at.x + reach) / cell).rounded(.up)), veil.columns - 1)
+                let r0 = max(Int(((at.y - reach) / cell).rounded(.down)), 0), r1 = min(Int(((at.y + reach) / cell).rounded(.up)), veil.rows - 1)
+                guard c0 <= c1, r0 <= r1 else { continue }
+                for row in r0...r1 {
+                    for column in c0...c1 {
+                        let d = forkLength(SIMD2(Float(column) * cell, Float(row) * cell) - at)
+                        guard d < reach else { continue }
+                        let i = row * veil.columns + column
+                        veil.cover[i] = max(veil.cover[i] - rub * (1 - d / reach) / Float(steps) * 2, 0)
+                    }
+                }
+            }
+        }
+        let left = veil.life - veil.age
+        if left < 2 {
+            for i in veil.cover.indices { veil.cover[i] = min(veil.cover[i], max(left / 2, 0)) }
+        }
+        let gone = veil.age >= veil.life || (veil.age > HavocRules.covering + 0.3 && !veil.cover.contains { $0 >= 0.02 })
+        self.veil = gone ? nil : veil
+        restyled = true
+    }
+
+    fileprivate func writeHavoc(into buffer: UnsafeMutablePointer<Sprite>, from start: Int, capacity: Int) -> Int {
+        var count = start
+        func push(_ sprite: Sprite) {
+            guard count < capacity else { return }
+            buffer[count] = sprite
+            count += 1
+        }
+        func tinted(_ position: SIMD2<Float>, _ size: Float, _ alpha: Float, _ soft: Float, _ tint: SIMD3<Float>, scene: Float = -1) -> Sprite {
+            var sprite = Sprite(position: position, size: size, alpha: alpha, soft: soft)
+            sprite.tintAmount = 1
+            sprite.tintRed = tint.x
+            sprite.tintGreen = tint.y
+            sprite.tintBlue = tint.z
+            if scene >= 0 {
+                sprite.scene = scene
+                sprite.sceneLight = 1
+            }
+            return sprite
+        }
+        // Shimmering bubbles around shielded snowmen.
+        let t = Float(clock)
+        let cyan = SIMD3<Float>(0.55, 0.9, 1)
+        for (middle, radius, near) in shields {
+            let r = radius * (1 + 0.04 * sin(t * 4))
+            push(tinted(middle, r, 0.2, 0.95, cyan, scene: near))
+            for k in 0..<24 {
+                let angle = Float(k) / 24 * 2 * .pi + t * 0.6
+                let glint = 0.6 + 0.4 * sin(t * 3 + Float(k) * 0.9)
+                push(tinted(middle + SIMD2(cos(angle), sin(angle)) * r, r * 0.09, 0.75 * glint, 0.5, cyan, scene: near))
+            }
+            for k in 0..<5 {
+                let angle = t * 1.3 + Float(k) * 1.26
+                push(tinted(middle + SIMD2(cos(angle), sin(angle)) * (r * 0.92), r * 0.05, 1, -0.3, SIMD3(1, 1, 1), scene: near))
+            }
+        }
+        guard let veil else { return count }
+        let cell = HavocRules.cell
+        let frost = veil.kind == .frost
+        let tint: SIMD3<Float> = frost ? SIMD3(0.72, 0.88, 1) : SIMD3(0.97, 0.98, 1)
+        let inner: SIMD3<Float> = frost ? SIMD3(0.88, 0.96, 1) : SIMD3(1, 1, 1)
+        let alpha: Float = frost ? 0.62 : 0.96, size = cell * (frost ? 1.05 : 1.15)
+        func cover(_ i: Int) -> Float { veil.cover[i] * min(max((veil.age - veil.delay[i]) / 0.35, 0), 1) }
+        for row in 0..<veil.rows {
+            for column in 0..<veil.columns {
+                let i = row * veil.columns + column
+                let c = cover(i)
+                guard c > 0.01 else { continue }
+                let at = SIMD2(Float(column) * cell, Float(row) * cell)
+                push(tinted(at, size, alpha * c, 0.95, tint))
+                let wobble = sin(veil.age * 2 + Float(i)) * 6
+                push(tinted(at + SIMD2(wobble, -wobble * 0.5), size * 0.55, alpha * c * 0.6, 0.7, inner))
+            }
+        }
+        for (k, sparkle) in veil.sparkles.enumerated() {
+            let column = min(max(Int((sparkle.0.x / cell).rounded()), 0), veil.columns - 1)
+            let row = min(max(Int((sparkle.0.y / cell).rounded()), 0), veil.rows - 1)
+            let c = cover(row * veil.columns + column)
+            guard c > 0.05 else { continue }
+            let twinkle = 0.55 + 0.45 * sin(veil.age * 3 + Float(k) * 1.7)
+            push(tinted(sparkle.0, sparkle.1, c * twinkle, -0.3, SIMD3(1, 1, 1)))
+        }
+        return count
     }
 }

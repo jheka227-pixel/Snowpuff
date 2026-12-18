@@ -110,6 +110,8 @@ pub struct Fight {
     pub throws: u32,
     /// The friends this player hit, for the room to be told.
     hits: Vec<String>,
+    /// Fork: this player's id in the room: his own snowman stands in the picture too.
+    me: Option<String>,
 }
 
 impl Fight {
@@ -130,6 +132,7 @@ impl Fight {
             stepped_at: None,
             throws: 0,
             hits: Vec::new(),
+            me: None,
         })
     }
 
@@ -141,11 +144,14 @@ impl Fight {
     /// room. Only the main display shows the friends, so that each throws once.
     pub fn follow(&mut self, room: &Room, main: bool, now: f64) {
         let mut wanted: HashMap<String, Option<String>> = HashMap::new();
-        if room.me().is_some() {
+        self.me = room.me().map(str::to_string);
+        if let Some(me) = room.me() {
             if main {
                 for player in &room.players {
                     wanted.insert(player.id.clone(), Some(player.name.clone()));
                 }
+                // Fork: this player's own snowman, so he sees where he is and who throws at him.
+                wanted.insert(me.to_string(), Some(crate::text::tr("fight.you").to_string()));
             }
         } else {
             wanted.insert(BOT.to_string(), None);
@@ -201,8 +207,9 @@ impl Fight {
     /// screen; one friend hitting another, the one throws at the other across the picture. With no snowman of his to
     /// throw, the snowball comes at the screen all the same.
     pub fn thrown(&mut self, from: &str, at: &str, me: &str, simulation: &mut SnowSimulation) {
+        let at_me = at == me && self.figures.contains_key(me);
         if let Some(figure) = self.figures.get_mut(from) {
-            figure.bot.throw_now((at != me).then(|| at.to_string()));
+            figure.bot.throw_now((at != me || at_me).then(|| at.to_string()));
         } else if at == me {
             let point = V2::new(simulation.width() * self.whim.range(0.3, 0.7), simulation.height() * 0.4);
             simulation.throw_at_screen(point, 6.0, None);
@@ -253,6 +260,14 @@ impl Fight {
             let token = simulation.throw_into_picture(hand - offset, bot.middle() - offset, bot.near(), bot.height() * 0.1, size, Some(near));
             self.aims.insert(token, Aim::Friend { target });
         }
+        // Fork: a bubble around each snowman with a shield.
+        let shields = self
+            .figures
+            .iter()
+            .filter(|(id, figure)| id.as_str() != BOT && room.battle.shield_of(id) > 0 && !room.is_out(id) && !figure.bot.in_pieces())
+            .map(|(_, figure)| (figure.bot.middle() - offset, figure.bot.height() * 0.6, figure.bot.near()))
+            .collect();
+        simulation.set_shields(shields);
         for arrival in simulation.take_arrivals() {
             let Some(aim) = self.aims.remove(&arrival.token) else { continue };
             let at = arrival.at + offset;
@@ -262,6 +277,10 @@ impl Fight {
                     Some(struck) => {
                         struck.bot.hit(at, now);
                         simulation.puff_at(arrival.at, struck.bot.near(), struck.bot.height() * 0.14);
+                        // Fork: a hit on this player's own snowman splashes out at the screen too.
+                        if self.me.as_deref() == Some(target.as_str()) {
+                            simulation.throw_at_screen(arrival.at, struck.bot.height() * 0.12, Some(struck.bot.near()));
+                        }
                         struck.move_if_owed();
                         true
                     }
@@ -284,7 +303,11 @@ impl Fight {
     /// friend counts only in a round still going, both standing; one that doesn't bursts on by.
     #[allow(clippy::too_many_arguments)]
     fn land(&mut self, at: V2, near: f32, size: f32, kind: Kind, now: f64, simulation: &mut SnowSimulation, offset: V2, room: &mut Room) -> bool {
-        let Some((id, figure)) = self.figures.iter_mut().find(|(_, figure)| figure.bot.contains(at) && (figure.bot.near() - near).abs() < 0.08)
+        let me = self.me.clone();
+        let Some((id, figure)) = self
+            .figures
+            .iter_mut()
+            .find(|(id, figure)| Some(id.as_str()) != me.as_deref() && figure.bot.contains(at) && (figure.bot.near() - near).abs() < 0.08)
         else {
             return false;
         };
@@ -316,12 +339,18 @@ impl Fight {
 
     /// The player whose snowman is at a point (fork addition): whom a prank goes to.
     pub fn player_at(&self, point: V2) -> Option<String> {
-        self.figures.iter().find(|(id, figure)| id.as_str() != BOT && figure.bot.contains(point)).map(|(id, _)| id.clone())
+        self.figures
+            .iter()
+            .find(|(id, figure)| id.as_str() != BOT && Some(id.as_str()) != self.me.as_deref() && figure.bot.contains(point))
+            .map(|(id, _)| id.clone())
     }
 
     /// The snowman at a point, and how near he is.
     pub fn figure_at(&self, point: V2) -> Option<f32> {
-        self.figures.values().find(|figure| figure.bot.contains(point)).map(|figure| figure.bot.near())
+        self.figures
+            .iter()
+            .find(|(id, figure)| Some(id.as_str()) != self.me.as_deref() && figure.bot.contains(point))
+            .map(|(_, figure)| figure.bot.near())
     }
 
     /// How near the picture is at a point where a snowball might land: a snowman's nearness over him, else the ground's

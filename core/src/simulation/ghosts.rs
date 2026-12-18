@@ -257,10 +257,10 @@ impl SnowSimulation {
     pub fn shake(&self) -> V2 {
         let since = (self.air.clock - self.haunting.hit_at) as f32;
         if since >= 0.5 {
-            return V2::ZERO;
+            return self.quake_shake();
         }
         let amount = 7.0 * (-since * 9.0).exp();
-        V2::new((since * 90.0).sin() * amount, (since * 77.0).cos() * amount * 0.6)
+        V2::new((since * 90.0).sin() * amount, (since * 77.0).cos() * amount * 0.6) + self.quake_shake()
     }
 
     pub(super) fn write_haunting(&self, buffer: &mut [Sprite]) -> usize {

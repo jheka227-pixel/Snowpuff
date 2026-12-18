@@ -163,3 +163,6 @@
 "battle.hint.mac" = "⇧⌘-clic : super boule";
 "battle.gift.hint" = "Un cadeau magique ! Ctrl-clic dessus";
 "battle.gift.hint.mac" = "Un cadeau magique ! ⌘-clic dessus";
+"battle.frozen" = "Tu es gelé ! Frotte l’écran avec la souris";
+"battle.whiteout" = "%@ : blizzard ! Frotte l’écran";
+"battle.sausagerain" = "%@ : il pleut des saucisses !";

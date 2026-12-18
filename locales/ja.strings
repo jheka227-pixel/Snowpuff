@@ -163,3 +163,6 @@
 "battle.hint.mac" = "⇧⌘クリック：スーパー雪玉";
 "battle.gift.hint" = "魔法の贈り物！Ctrlクリックで開ける";
 "battle.gift.hint.mac" = "魔法の贈り物！⌘クリックで開ける";
+"battle.frozen" = "凍った！マウスで画面をこすろう";
+"battle.whiteout" = "%@：ホワイトアウト！画面をこすろう";
+"battle.sausagerain" = "%@：ソーセージの雨！";

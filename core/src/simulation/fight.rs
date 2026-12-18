@@ -71,7 +71,12 @@ pub(super) struct Fight {
     next: u64,
     /// Something in the picture wants the snow going, as a figure walking in it: the simulation does not rest.
     pub keeps_awake: bool,
+    /// Fork: the shields around snowmen, their middle, how big and how near.
+    shields: Vec<(V2, f32, f32)>,
 }
+
+/// Sprites one shield takes.
+const SHIELD_SPRITES: usize = 30;
 
 impl Fight {
     pub fn busy(&self) -> bool {
@@ -79,7 +84,7 @@ impl Fight {
     }
 
     pub fn sprite_count(&self) -> usize {
-        self.balls.len()
+        self.balls.len() + self.shields.len() * SHIELD_SPRITES
     }
 }
 
@@ -116,6 +121,14 @@ impl SnowSimulation {
             tint_amount: 0.0,
         });
         token
+    }
+
+    /// The shields around snowmen in the picture now (fork addition): each one's middle, how big and how near.
+    pub fn set_shields(&mut self, shields: Vec<(V2, f32, f32)>) {
+        if !shields.is_empty() || !self.fight.shields.is_empty() {
+            self.restyled = true;
+        }
+        self.fight.shields = shields;
     }
 
     /// Tints the snowball `token` (fork addition): a super snowball's colour.
@@ -252,6 +265,61 @@ impl SnowSimulation {
                 ..Sprite::default()
             };
             count += 1;
+        }
+        // Fork: a shimmering bubble around each shielded snowman.
+        let t = self.air.clock as f32;
+        for &(middle, radius, near) in &self.fight.shields {
+            let pulse = 1.0 + 0.04 * (t * 4.0).sin();
+            let r = radius * pulse;
+            let mut push = |sprite: Sprite| {
+                if count < buffer.len() {
+                    buffer[count] = sprite;
+                    count += 1;
+                }
+            };
+            let cyan = [0.55, 0.9, 1.0];
+            push(Sprite {
+                position: middle,
+                size: r,
+                alpha: 0.2,
+                soft: 0.95,
+                tint: cyan,
+                tint_amount: 1.0,
+                scene: near,
+                scene_light: 1.0,
+                ..Sprite::default()
+            });
+            for k in 0..24 {
+                let angle = k as f32 / 24.0 * 2.0 * PI + t * 0.6;
+                let at = middle + V2::new(angle.cos(), angle.sin()) * r;
+                let glint = 0.6 + 0.4 * (t * 3.0 + k as f32 * 0.9).sin();
+                push(Sprite {
+                    position: at,
+                    size: r * 0.09,
+                    alpha: 0.75 * glint,
+                    soft: 0.5,
+                    tint: cyan,
+                    tint_amount: 1.0,
+                    scene: near,
+                    scene_light: 1.0,
+                    ..Sprite::default()
+                });
+            }
+            for k in 0..5 {
+                let angle = t * 1.3 + k as f32 * 1.26;
+                let at = middle + V2::new(angle.cos(), angle.sin()) * (r * 0.92);
+                push(Sprite {
+                    position: at,
+                    size: r * 0.05,
+                    alpha: 1.0,
+                    soft: -0.3,
+                    tint: [1.0; 3],
+                    tint_amount: 1.0,
+                    scene: near,
+                    scene_light: 1.0,
+                    ..Sprite::default()
+                });
+            }
         }
         count
     }

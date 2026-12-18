@@ -16,7 +16,7 @@ use crate::geometry::V2;
 /// The pictures, in order: each vehicle's frames as its wheels or tracks turn, facing right.
 /// Then the base a prank sausage sticks by, and the snowmen built by hand: one, two and three balls, then dressed in each
 /// of six outfits.
-pub const PLOW_PICTURES: [&str; 19] = [
+pub const PLOW_PICTURES: [&str; 22] = [
     "truck-0",
     "truck-1",
     "truck-2",
@@ -36,6 +36,9 @@ pub const PLOW_PICTURES: [&str; 19] = [
     "snowman-4-4",
     "snowman-4-5",
     "gift",
+    "crack-0",
+    "crack-1",
+    "crack-2",
 ];
 /// Where the snowmen's pictures start.
 pub(super) const SNOWMAN_FIRST: usize = 9;
@@ -479,7 +482,8 @@ impl SnowSimulation {
     /// What is drawn as whole pictures: the plow's body (which frame, where its bottom middle is, and how it is
     /// turned) and the bases of any sausages.
     pub fn plow_pictures(&self) -> Vec<PictureSprite> {
-        let mut pictures: Vec<PictureSprite> = self.snowman_pictures().chain(self.sausage_pictures()).chain(self.gift_pictures()).collect();
+        let mut pictures: Vec<PictureSprite> =
+            self.snowman_pictures().chain(self.sausage_pictures()).chain(self.gift_pictures()).chain(self.havoc_pictures()).collect();
         let Some(plow) = &self.plow else { return pictures };
         if !plow.shown {
             return pictures;

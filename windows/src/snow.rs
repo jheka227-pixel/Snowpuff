@@ -697,10 +697,28 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
             }
             {
                 let main = screens.iter().position(|screen| screen.monitor.bounds.left == 0 && screen.monitor.bounds.top == 0).unwrap_or(0);
-                if room.battle.take_buried()
+                // Fork chaos: what friends' super snowballs and streaks do to this screen.
+                let effects = room.battle.take_effects();
+                if !effects.is_empty()
                     && let Some(screen) = screens.get_mut(main)
                 {
-                    screen.avalanche();
+                    use snowpuff_core::simulation::VeilKind;
+                    use snowpuff_core::snowman::battle::Effect;
+                    for effect in effects {
+                        let simulation = &mut screen.simulation;
+                        match effect {
+                            Effect::BigHit => simulation.big_hit(),
+                            Effect::Frost => simulation.veil(VeilKind::Frost, 14.0),
+                            Effect::Cracks(count) => simulation.crack_glass(count),
+                            Effect::Avalanche => {
+                                simulation.avalanche();
+                                simulation.quake();
+                            }
+                            Effect::Whiteout => simulation.veil(VeilKind::Whiteout, 12.0),
+                            Effect::SausageRain => simulation.rain_sausages(8),
+                        }
+                    }
+                    screen.wake(Clock::now());
                 }
                 let playing = room.playing() && !screens.iter().any(|screen| screen.has_gift());
                 if room.battle.gift_due(seconds, playing)

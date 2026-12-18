@@ -163,3 +163,6 @@
 "battle.hint.mac" = "⇧⌘ 点击：超级雪球";
 "battle.gift.hint" = "魔法礼物掉下来了！Ctrl 点击打开";
 "battle.gift.hint.mac" = "魔法礼物掉下来了！⌘ 点击打开";
+"battle.frozen" = "你被冻住了！用鼠标擦擦屏幕";
+"battle.whiteout" = "%@：白茫茫的暴风雪！擦擦屏幕";
+"battle.sausagerain" = "%@：下香肠雨啦！";

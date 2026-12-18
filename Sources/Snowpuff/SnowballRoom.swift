@@ -39,7 +39,7 @@ final class SnowballRoom {
     private var nextRound: Timer?
     /// Fork: super snowballs, streaks, shields and gifts.
     let battle = Battle()
-    /// Fork: an avalanche hit this player: his screen is buried.
+    /// Fork: something a friend threw may have done something to this player's screen: `battle.takeEffects()` says what.
     static let buried = Notification.Name("SnowballRoomBuried")
     /// Fork: time for a magic gift to fall on the main display.
     static let giftDue = Notification.Name("SnowballRoomGiftDue")
@@ -331,6 +331,7 @@ final class SnowballRoom {
                 return post()
             case let .streak(count)?:
                 battle.streakOf(name: fromName, count: count, now: now)
+                NotificationCenter.default.post(name: Self.buried, object: self)
                 return post()
             case nil:
                 if BattleMessage.isMarked(at) { return }
@@ -338,7 +339,7 @@ final class SnowballRoom {
             guard counts(from: from, at: target) else { return }
             if target == me {
                 battle.wasHit(from: from, name: fromName, kind: kind, now: now)
-                if battle.takeBuried() { NotificationCenter.default.post(name: Self.buried, object: self) }
+                NotificationCenter.default.post(name: Self.buried, object: self)
             }
             NotificationCenter.default.post(name: Self.thrown, object: self, userInfo: ["from": from, "at": target])
             land(at: target, damage: damage)

@@ -74,6 +74,11 @@ enum BattleMessage: Equatable {
     }
 }
 
+/// What a friend's throw does to this player's screen.
+enum BattleEffect: Equatable {
+    case bigHit, frost, cracks(Int), avalanche, whiteout, sausageRain
+}
+
 struct BattleBanner {
     let key: String
     let name: String?
@@ -95,7 +100,7 @@ final class Battle {
     private var shields: [String: Int] = [:]
     private(set) var banners: [BattleBanner] = []
     private var nextGift: Double?
-    private var buried = false
+    private var effects: [BattleEffect] = []
 
     private static let bannerSeconds = 2.6
     private static let gifts = (45.0, 80.0)
@@ -141,7 +146,7 @@ final class Battle {
         shields = [:]
         banners = []
         nextGift = nil
-        buried = false
+        effects = []
     }
 
     func afterShield(_ player: String, damage: Int) -> Int {
@@ -198,7 +203,14 @@ final class Battle {
     func wasHit(from: String, name: String?, kind: BattleKind, now: Double) {
         streak = 0
         lastHitBy = from
-        if kind == .avalanche { buried = true }
+        switch kind {
+        case .ball: break
+        case .ice:
+            effects += [.bigHit, .frost]
+            call("battle.frozen", now: now, big: true)
+        case .shot: effects += [.bigHit, .cracks(3)]
+        case .avalanche: effects += [.bigHit, .avalanche]
+        }
         if kind != .ball { call("battle.struck", name, now: now, big: false) }
     }
 
@@ -209,12 +221,21 @@ final class Battle {
         case 5: "battle.their.blizzard"
         default: "battle.their.unstoppable"
         }
+        // Fork chaos: a blizzard of five whites out everyone else's screen, eight rains sausages on them.
+        if count == 5 {
+            effects.append(.whiteout)
+            call("battle.whiteout", name, now: now, big: true)
+        } else if count == 8 {
+            effects.append(.sausageRain)
+            call("battle.sausagerain", name, now: now, big: true)
+        }
         call(key, name, now: now, big: false)
     }
 
-    func takeBuried() -> Bool {
-        defer { buried = false }
-        return buried
+    /// What friends' throws did to this player's screen since this was last asked.
+    func takeEffects() -> [BattleEffect] {
+        defer { effects = [] }
+        return effects
     }
 
     func giftDue(now: Double, playing: Bool) -> Bool {

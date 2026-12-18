@@ -80,6 +80,23 @@ impl Kind {
 /// The super snowballs, in the order they are fired: the strongest first.
 const SUPERS: [Kind; 3] = [Kind::Avalanche, Kind::Shot, Kind::Ice];
 
+/// What a friend's throw does to this player's screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect {
+    /// Snow plastered all over the glass.
+    BigHit,
+    /// The screen frozen over, to be rubbed clear.
+    Frost,
+    /// The glass cracked in this many places.
+    Cracks(usize),
+    /// Buried under an avalanche, the screen shaken and every window's snow thrown off.
+    Avalanche,
+    /// The screen whited out by a blizzard, to be rubbed clear.
+    Whiteout,
+    /// Sausages raining down all over the screen.
+    SausageRain,
+}
+
 /// What a throw "at" says, beyond a player hit by a plain snowball.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
@@ -176,8 +193,8 @@ pub struct Battle {
     pub banners: Vec<Banner>,
     /// When the next gift falls; none until a round is on.
     next_gift: Option<f64>,
-    /// Set when an avalanche hit this player, for the app to bury his screen.
-    buried: bool,
+    /// What friends' throws did to this player's screen, for the app to show.
+    effects: Vec<Effect>,
     seed: u64,
 }
 
@@ -307,8 +324,14 @@ impl Battle {
     pub(super) fn was_hit(&mut self, from: &str, from_name: Option<String>, kind: Kind, now: f64) {
         self.streak = 0;
         self.last_hit_by = Some(from.to_string());
-        if kind == Kind::Avalanche {
-            self.buried = true;
+        match kind {
+            Kind::Ball => {}
+            Kind::Ice => {
+                self.effects.extend([Effect::BigHit, Effect::Frost]);
+                self.call("battle.frozen", None, now, true);
+            }
+            Kind::Shot => self.effects.extend([Effect::BigHit, Effect::Cracks(3)]),
+            Kind::Avalanche => self.effects.extend([Effect::BigHit, Effect::Avalanche]),
         }
         if kind != Kind::Ball {
             self.call("battle.struck", from_name, now, false);
@@ -323,12 +346,24 @@ impl Battle {
             5 => "battle.their.blizzard",
             _ => "battle.their.unstoppable",
         };
+        // Fork chaos: a blizzard of five whites out everyone else's screen, eight rains sausages on them.
+        match count {
+            5 => {
+                self.effects.push(Effect::Whiteout);
+                self.call("battle.whiteout", name.clone(), now, true);
+            }
+            8 => {
+                self.effects.push(Effect::SausageRain);
+                self.call("battle.sausagerain", name.clone(), now, true);
+            }
+            _ => {}
+        }
         self.call(key, name, now, false);
     }
 
-    /// Whether an avalanche buried this player since this was last asked.
-    pub fn take_buried(&mut self) -> bool {
-        std::mem::take(&mut self.buried)
+    /// What friends' throws did to this player's screen since this was last asked.
+    pub fn take_effects(&mut self) -> Vec<Effect> {
+        std::mem::take(&mut self.effects)
     }
 
     fn next_random(&mut self) -> f64 {
@@ -483,8 +518,8 @@ mod tests {
     fn an_avalanche_buries() {
         let mut battle = Battle::default();
         battle.was_hit("them", Some("Ana".into()), Kind::Avalanche, 0.0);
-        assert!(battle.take_buried());
-        assert!(!battle.take_buried());
+        assert!(battle.take_effects().contains(&Effect::Avalanche));
+        assert!(battle.take_effects().is_empty());
         assert_eq!(battle.showing(1.0).count(), 1);
         assert_eq!(battle.showing(10.0).count(), 0);
     }

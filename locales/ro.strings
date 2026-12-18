@@ -171,3 +171,6 @@
 "battle.hint.mac" = "⇧⌘-click: super-bulgăre";
 "battle.gift.hint" = "A căzut un cadou magic! Ctrl-click pe el";
 "battle.gift.hint.mac" = "A căzut un cadou magic! ⌘-click pe el";
+"battle.frozen" = "Ești înghețat! Freacă ecranul cu mouse-ul";
+"battle.whiteout" = "%@: viscol orb! Freacă ecranul cu mouse-ul";
+"battle.sausagerain" = "%@: plouă cu cârnați!";

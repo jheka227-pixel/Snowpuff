@@ -143,8 +143,12 @@ final class SnowballFight {
         }
         let room = SnowballRoom.shared
         var wanted: [String: String?] = [:]
-        if room.me != nil {
-            if main { for player in room.players { wanted[player.id] = player.name } }
+        if let me = room.me {
+            if main {
+                for player in room.players { wanted[player.id] = player.name }
+                // Fork: this player's own snowman, so he sees where he is and who throws at him.
+                wanted[me] = tr("fight.you")
+            }
         } else {
             wanted[Self.botID] = .some(nil)
         }
@@ -351,6 +355,12 @@ final class SnowballFight {
             botLives = Self.botHits
             bot.comeBack()
         }
+        // Fork: a bubble around each snowman with a shield.
+        let room = SnowballRoom.shared
+        simulation.shields = figures.compactMap { id, figure -> (SIMD2<Float>, Float, Float)? in
+            guard id != Self.botID, room.battle.shield(of: id) > 0, !room.isOut(id), !figure.bot.inPieces else { return nil }
+            return (figure.bot.middle, figure.bot.height * 0.6, figure.bot.near)
+        }
         for figure in figures.values {
             // The snowball that cost him a heart may never be seen to land, its thrower gone: he moves all the same.
             if let owed = figure.moveOwed, now - owed > 3 { moveIfOwed(figure) }
@@ -367,6 +377,10 @@ final class SnowballFight {
                 simulation.throwIntoPicture(from: hand, to: other.middle, near: other.near, size: other.height * 0.1, startSize: size, from: figure.bot.near) { [weak self] landed in
                     other.hit(at: landed, now: CACurrentMediaTime())
                     simulation.puff(at: landed, near: other.near, size: other.height * 0.14)
+                    // Fork: a hit on this player's own snowman splashes out at the screen too.
+                    if target == SnowballRoom.shared.me {
+                        simulation.throwAtScreen(from: landed, size: other.height * 0.12, near: other.near)
+                    }
                     self?.moveIfOwed(struck)
                     return true
                 }
@@ -392,7 +406,7 @@ final class SnowballFight {
 
     /// The snowman at a point, if any, and how near he is.
     func figure(at point: SIMD2<Float>) -> (id: String, near: Float)? {
-        for (id, figure) in figures where figure.bot.contains(point) {
+        for (id, figure) in figures where id != SnowballRoom.shared.me && figure.bot.contains(point) {
             return (id, figure.bot.near)
         }
         return nil
@@ -435,7 +449,9 @@ final class SnowballFight {
         let spread = (-2 * log(u)).squareRoot() * stray
         let landing = point + SIMD2(cos(2 * .pi * v) * 0.3, sin(2 * .pi * v) * 0.25) * spread * height
         simulation.throwIntoPicture(from: start, to: landing, near: near, size: size * kind.size, startSize: 46 * kind.size, tint: kind.tint) { [weak self, unowned simulation] landed in
-            guard let self, let (id, figure) = figures.first(where: { $0.value.bot.contains(landed) && abs($0.value.bot.near - near) < 0.08 }) else { return false }
+            let me = SnowballRoom.shared.me
+            guard let self, let (id, figure) = figures.first(where: { $0.key != me && $0.value.bot.contains(landed) && abs($0.value.bot.near - near) < 0.08 })
+            else { return false }
             // A hit on a friend counts only in a round still going, both standing; one that doesn't bursts on by.
             if id != Self.botID, !SnowballRoom.shared.hit(id, kind: kind) { return false }
             let now = CACurrentMediaTime()
@@ -461,7 +477,7 @@ final class SnowballFight {
     /// another, the one throws at the other across the picture. This player's own throws were seen as they went.
     /// Fork: the player whose snowman is at `point`: whom a prank goes to.
     func player(at point: SIMD2<Float>) -> String? {
-        figures.first { $0.key != Self.botID && $0.value.bot.contains(point) }?.key
+        figures.first { $0.key != Self.botID && $0.key != SnowballRoom.shared.me && $0.value.bot.contains(point) }?.key
     }
 
     /// Fork: where player `id`'s snowman stands, his middle, in the screen's points.
@@ -472,7 +488,7 @@ final class SnowballFight {
     private func thrown(from: String, at: String) {
         guard main, let me = SnowballRoom.shared.me, from != me else { return }
         if let figure = figures[from] {
-            figure.bot.throwNow(at: at == me ? nil : at)
+            figure.bot.throwNow(at: at == me && figures[me] == nil ? nil : at)
         } else if at == me, let simulation {
             simulation.throwAtScreen(from: SIMD2(simulation.width * Float.random(in: 0.3...0.7), simulation.height * 0.4), size: 6)
         }
