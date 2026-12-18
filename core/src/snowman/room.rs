@@ -87,7 +87,16 @@ pub struct Room {
     pub version: u64,
     /// Super snowballs, streaks, shields and gifts (fork addition).
     pub battle: Battle,
+    /// Fork: what is waiting to go to the room, and when the last went: the room takes only so many throws a second
+    /// from anyone, so what this player says goes together, a few times a second.
+    outbox: Vec<String>,
+    sent_at: f64,
 }
+
+/// Between the things one throw "at" carries (fork addition): never in a player's id.
+pub const SEPARATOR: char = '|';
+/// Seconds at least between throws sent.
+const SEND_EVERY: f64 = 0.25;
 
 impl Default for Room {
     fn default() -> Room {
@@ -101,6 +110,8 @@ impl Default for Room {
             next_round: None,
             version: 0,
             battle: Battle::default(),
+            outbox: Vec::new(),
+            sent_at: -1.0,
         }
     }
 }
@@ -202,6 +213,22 @@ impl Room {
         told.iter().map(Message::encode).collect()
     }
 
+    /// Keeps something to tell the room until it is time to send (fork addition).
+    pub fn send(&mut self, text: impl Into<String>) {
+        self.outbox.push(text.into());
+    }
+
+    /// What to send the room now, all that waits together; none if nothing waits or one went too lately.
+    pub fn flush(&mut self, now: f64) -> Option<String> {
+        if self.outbox.is_empty() || now - self.sent_at < SEND_EVERY {
+            return None;
+        }
+        self.sent_at = now;
+        let text = self.outbox.join(&SEPARATOR.to_string());
+        self.outbox.clear();
+        Some(text)
+    }
+
     /// This player opened a gift: what to tell the room (fork addition).
     pub fn open_gift(&mut self, now: f64) -> Vec<String> {
         let Some(me) = self.me().map(str::to_string) else { return Vec::new() };
@@ -270,6 +297,7 @@ impl Room {
         self.lives.clear();
         self.winner = None;
         self.battle.reset();
+        self.outbox.clear();
         self.wins.clear();
     }
 

@@ -4,10 +4,15 @@
 //! off every window.
 
 use super::{MAX_MOTES, Mote, PictureSprite, SnowSimulation, Sprite};
+use std::f32::consts::PI;
+
 use crate::geometry::V2;
 
 /// The cracks' pictures, in `PLOW_PICTURES`.
 pub(super) const CRACK_PICTURE: usize = 19;
+/// Frost ferns growing from the screen's corners, in `PLOW_PICTURES`: drawn 256 points across at their own size.
+pub(super) const FROST_PICTURE: usize = 22;
+const FERN_SIZE: f32 = 256.0;
 const CRACKS: usize = 3;
 /// A crack's picture is this many points across at its own size; it is drawn this much bigger.
 const CRACK_SIZE: f32 = 160.0;
@@ -15,10 +20,10 @@ const CRACK_SCALE: f32 = 2.2;
 /// Seconds a crack stays before the glass falls out of it.
 const CRACK_LIFE: f32 = 6.0;
 /// The frost and the blizzard: a grid of patches this far apart, each rubbed away on its own.
-const CELL: f32 = 70.0;
+const CELL: f32 = 40.0;
 /// Seconds they take to cover the screen, and how far around the cursor rubbing takes them off.
 const COVERING: f32 = 0.8;
-const RUB: f32 = 70.0;
+const RUB: f32 = 75.0;
 /// Seconds a quake shakes.
 const QUAKE: f32 = 2.2;
 
@@ -35,8 +40,6 @@ pub(super) struct Veil {
     /// How much of each patch is left, and when it starts to cover.
     cover: Vec<f32>,
     delay: Vec<f32>,
-    /// Sparkles of ice: where in its patch, and how big.
-    sparkles: Vec<(V2, f32)>,
     age: f32,
     life: f32,
     cursor: Option<V2>,
@@ -62,7 +65,7 @@ impl Havoc {
     }
 
     pub(super) fn sprite_count(&self) -> usize {
-        self.veil.as_ref().map_or(0, |veil| veil.cover.len() * 2 + veil.sparkles.len())
+        self.veil.as_ref().map_or(0, |veil| veil.cover.len())
     }
 }
 
@@ -84,7 +87,6 @@ impl SnowSimulation {
         let rows = (self.height / CELL).ceil() as usize + 1;
         let middle = V2::new(self.width / 2.0, self.height / 2.0);
         let mut delay = Vec::with_capacity(columns * rows);
-        let mut sparkles = Vec::new();
         for row in 0..rows {
             for column in 0..columns {
                 let at = V2::new(column as f32 * CELL, row as f32 * CELL);
@@ -95,16 +97,9 @@ impl SnowSimulation {
                     VeilKind::Whiteout => at.x / self.width.max(1.0),
                 };
                 delay.push(t * COVERING + random.range(0.0, 0.15));
-                if kind == VeilKind::Frost {
-                    for _ in 0..3 {
-                        let random = &mut self.air.random;
-                        sparkles.push((at + V2::new(random.range(-CELL, CELL), random.range(-CELL, CELL)) * 0.5, random.range(1.2, 3.2)));
-                    }
-                }
             }
         }
-        self.havoc.veil =
-            Some(Veil { kind, columns, rows, cover: vec![1.0; columns * rows], delay, sparkles, age: 0.0, life: seconds, cursor: None });
+        self.havoc.veil = Some(Veil { kind, columns, rows, cover: vec![1.0; columns * rows], delay, age: 0.0, life: seconds, cursor: None });
     }
 
     /// Whether the screen is frozen or whited out, and how much of it still is.
@@ -221,61 +216,70 @@ impl SnowSimulation {
     pub(super) fn write_havoc(&self, buffer: &mut [Sprite]) -> usize {
         let Some(veil) = &self.havoc.veil else { return 0 };
         let mut count = 0;
-        let (tint, alpha, size) = match veil.kind {
-            VeilKind::Frost => ([0.72, 0.88, 1.0], 0.62, CELL * 1.05),
-            VeilKind::Whiteout => ([0.97, 0.98, 1.0], 0.96, CELL * 1.15),
-        };
-        let mut push = |sprite: Sprite| {
-            if count < buffer.len() {
-                buffer[count] = sprite;
-                count += 1;
-            }
+        // Many wide, faint patches overlapping, so together they make an even haze with no spots, rubbed off softly.
+        let (tint, alpha) = match veil.kind {
+            VeilKind::Frost => ([0.78, 0.9, 1.0], 0.1),
+            VeilKind::Whiteout => ([0.97, 0.98, 1.0], 0.45),
         };
         for row in 0..veil.rows {
             for column in 0..veil.columns {
                 let i = row * veil.columns + column;
-                let grown = ((veil.age - veil.delay[i]) / 0.35).clamp(0.0, 1.0);
-                let cover = veil.cover[i] * grown;
-                if cover <= 0.01 {
+                let cover = veil.cover[i] * ((veil.age - veil.delay[i]) / 0.35).clamp(0.0, 1.0);
+                if cover <= 0.01 || count >= buffer.len() {
                     continue;
                 }
                 let at = V2::new(column as f32 * CELL, row as f32 * CELL);
-                push(Sprite { position: at, size, alpha: alpha * cover, soft: 0.95, tint, tint_amount: 1.0, ..Sprite::default() });
-                // A second, smaller layer gives the frost its grain, the blizzard its swirl.
-                let wobble = (veil.age * 2.0 + i as f32).sin() * 6.0;
-                let inner = if veil.kind == VeilKind::Frost { [0.88, 0.96, 1.0] } else { [1.0, 1.0, 1.0] };
-                push(Sprite {
-                    position: at + V2::new(wobble, -wobble * 0.5),
-                    size: size * 0.55,
-                    alpha: alpha * cover * 0.6,
-                    soft: 0.7,
-                    tint: inner,
-                    tint_amount: 1.0,
-                    ..Sprite::default()
-                });
+                buffer[count] =
+                    Sprite { position: at, size: CELL * 2.4, alpha: alpha * cover, soft: 1.0, tint, tint_amount: 1.0, ..Sprite::default() };
+                count += 1;
             }
-        }
-        for (k, &(at, size)) in veil.sparkles.iter().enumerate() {
-            let column = ((at.x / CELL).round().max(0.0) as usize).min(veil.columns - 1);
-            let row = ((at.y / CELL).round().max(0.0) as usize).min(veil.rows - 1);
-            let i = row * veil.columns + column;
-            let cover = veil.cover[i] * ((veil.age - veil.delay[i]) / 0.35).clamp(0.0, 1.0);
-            if cover <= 0.05 {
-                continue;
-            }
-            let twinkle = 0.55 + 0.45 * (veil.age * 3.0 + k as f32 * 1.7).sin();
-            push(Sprite { position: at, size, alpha: cover * twinkle, soft: -0.3, tint: [1.0, 1.0, 1.0], tint_amount: 1.0, ..Sprite::default() });
         }
         count
     }
 
+    /// How much of the veil is left around `at`, within `reach`, 0 to 1.
+    fn veil_left(&self, at: V2, reach: f32) -> f32 {
+        let Some(veil) = &self.havoc.veil else { return 0.0 };
+        let (mut sum, mut n) = (0.0, 0.0);
+        for row in 0..veil.rows {
+            for column in 0..veil.columns {
+                let p = V2::new(column as f32 * CELL, row as f32 * CELL);
+                if (p - at).length() < reach {
+                    let i = row * veil.columns + column;
+                    sum += veil.cover[i] * ((veil.age - veil.delay[i]) / 0.35).clamp(0.0, 1.0);
+                    n += 1.0;
+                }
+            }
+        }
+        if n > 0.0 { sum / n } else { 0.0 }
+    }
+
     pub(super) fn havoc_pictures(&self) -> impl Iterator<Item = PictureSprite> + '_ {
-        self.havoc.cracks.iter().map(|crack| {
+        // Frost ferns grow from the corners while the frost there is not rubbed off.
+        let mut ferns = Vec::new();
+        if self.havoc.veil.as_ref().is_some_and(|veil| veil.kind == VeilKind::Frost) {
+            let (w, h) = (self.width, self.height);
+            let scale = w.min(h) * 0.55 / FERN_SIZE;
+            let half = FERN_SIZE * scale / 2.0;
+            let corners = [
+                (V2::new(half, 0.0), 0.0, false, V2::new(0.0, 0.0)),
+                (V2::new(w - half, 0.0), 0.0, true, V2::new(w, 0.0)),
+                (V2::new(w - half, h), PI, false, V2::new(w, h)),
+                (V2::new(half, h), PI, true, V2::new(0.0, h)),
+            ];
+            for (k, (anchor, angle, flipped, corner)) in corners.into_iter().enumerate() {
+                let toward = (V2::new(w / 2.0, h / 2.0) - corner) * 0.18;
+                if self.veil_left(corner + toward, half * 0.9) > 0.45 {
+                    ferns.push(PictureSprite { picture: FROST_PICTURE + k % 2, anchor, angle, flipped, scale });
+                }
+            }
+        }
+        ferns.into_iter().chain(self.havoc.cracks.iter().map(|crack| {
             // The picture's bottom middle is under the crack's middle.
             let down = CRACK_SIZE * CRACK_SCALE / 2.0;
             let anchor = crack.at + V2::new(down * crack.angle.sin(), -down * crack.angle.cos());
             PictureSprite { picture: crack.picture, anchor, angle: crack.angle, flipped: false, scale: CRACK_SCALE }
-        })
+        }))
     }
 }
 

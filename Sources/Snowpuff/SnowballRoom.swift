@@ -68,7 +68,7 @@ final class SnowballRoom {
     /// Fork: sends a prank sausage to player `to`: only his screen shows it.
     func sendSausage(to player: String) {
         guard me != nil else { return }
-        sn_throw(Self.sausageMark + player)
+        send(Self.sausageMark + player)
     }
 
     var me: String? {
@@ -161,7 +161,7 @@ final class SnowballRoom {
         let (damage, told) = battle.hit(me: me, target: player, kind: kind, now: now)
         // A plain snowball of plain strength goes as the original app sends it, so that it understands it too.
         for message in told {
-            if case let .hit(target, .ball, 1) = message { sn_throw(target) } else { sn_throw(message.encoded) }
+            send(message.encoded)
             if case let .heal(lives) = message { heal(me, lives) }
         }
         // The room doesn't tell a player of its own throws.
@@ -169,11 +169,30 @@ final class SnowballRoom {
         return true
     }
 
+    /// Fork: what waits to go to the room, sent together a few times a second, since the room takes only so many
+    /// throws a second from anyone; the same on Windows.
+    private var outbox: [String] = []
+    private var sentAt: Double = -1
+    static let separator = "|"
+
+    private func send(_ text: String) {
+        outbox.append(text)
+        flush()
+    }
+
+    private func flush() {
+        let now = CACurrentMediaTime()
+        guard !outbox.isEmpty, now - sentAt >= 0.25 else { return }
+        sentAt = now
+        sn_throw(outbox.joined(separator: Self.separator))
+        outbox = []
+    }
+
     /// Fork: this player opened a magic gift.
     func openGift() {
         guard let me else { return }
         for message in battle.openGift(me: me, now: CACurrentMediaTime()) {
-            sn_throw(message.encoded)
+            send(message.encoded)
             if case let .heal(lives) = message { heal(me, lives) }
         }
         post()
@@ -255,6 +274,7 @@ final class SnowballRoom {
         invite = nil
         startRound()
         battle.reset()
+        outbox = []
         wins = [:]
     }
 
@@ -265,6 +285,7 @@ final class SnowballRoom {
     }
 
     private func poll() {
+        flush()
         let now = CACurrentMediaTime()
         if battle.tick(now: now) { post() }
         if battle.giftDue(now: now, playing: playing) {
@@ -310,6 +331,15 @@ final class SnowballRoom {
             settleRound()
             post()
         case "throw":
+            // Fork: one throw carries all a player said together.
+            if let at = event["at"], at.contains(Self.separator) {
+                for part in at.components(separatedBy: Self.separator) where !part.isEmpty {
+                    var single = event
+                    single["at"] = part
+                    take(single)
+                }
+                return
+            }
             if let from = event["from"], let at = event["at"], at.hasPrefix(Self.sausageMark) {
                 if let me, String(at.dropFirst(Self.sausageMark.count)) == me {
                     NotificationCenter.default.post(name: Self.sausage, object: self, userInfo: ["from": from])

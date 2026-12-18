@@ -16,7 +16,7 @@ use crate::geometry::V2;
 /// The pictures, in order: each vehicle's frames as its wheels or tracks turn, facing right.
 /// Then the base a prank sausage sticks by, and the snowmen built by hand: one, two and three balls, then dressed in each
 /// of six outfits.
-pub const PLOW_PICTURES: [&str; 22] = [
+pub const PLOW_PICTURES: [&str; 24] = [
     "truck-0",
     "truck-1",
     "truck-2",
@@ -39,6 +39,8 @@ pub const PLOW_PICTURES: [&str; 22] = [
     "crack-0",
     "crack-1",
     "crack-2",
+    "frost-0",
+    "frost-1",
 ];
 /// Where the snowmen's pictures start.
 pub(super) const SNOWMAN_FIRST: usize = 9;

@@ -27,8 +27,15 @@ const SAUSAGE: &str = "\u{1F32D}sausage:";
 static SAUSAGES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// Sends a prank sausage to player `to`: only his screen shows it.
-pub fn send_sausage(to: &str) {
-    play::throw(&format!("{SAUSAGE}{to}"));
+pub fn send_sausage(room: &mut Room, to: &str) {
+    room.send(format!("{SAUSAGE}{to}"));
+}
+
+/// Sends what waits for the room, a few times a second at most (fork addition).
+pub fn flush(room: &mut Room, now: f64) {
+    if let Some(text) = room.flush(now) {
+        play::throw(&text);
+    }
 }
 
 /// Who sent the sausages that came since this was last asked.
@@ -101,15 +108,21 @@ pub fn listen(room: &mut Room, now: f64) -> Vec<(String, String, snowpuff_core::
             Event::Joined { me } => Heard::Joined { me },
             Event::Player { id, name } => Heard::Player { id, name },
             Event::Left { id } => Heard::Left { id },
-            Event::Throw { from, at } if at.starts_with(SAUSAGE) => {
-                if room.me() == Some(&at[SAUSAGE.len()..])
-                    && let Ok(mut senders) = SAUSAGES.lock()
-                {
-                    senders.push(from);
+            Event::Throw { from, at } => {
+                // Fork: one throw carries all a player said together.
+                for at in at.split(snowpuff_core::snowman::room::SEPARATOR) {
+                    if let Some(to) = at.strip_prefix(SAUSAGE) {
+                        if room.me() == Some(to)
+                            && let Ok(mut senders) = SAUSAGES.lock()
+                        {
+                            senders.push(from.clone());
+                        }
+                        continue;
+                    }
+                    thrown.extend(room.take(Heard::Throw { from: from.clone(), at: at.to_string() }, now));
                 }
                 continue;
             }
-            Event::Throw { from, at } => Heard::Throw { from, at },
             Event::Closed { reason } => {
                 play::leave();
                 Heard::Closed { full: reason == "full" }

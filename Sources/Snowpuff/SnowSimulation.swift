@@ -4711,7 +4711,7 @@ struct PictureSprite {
 /// The pictures in the app's resources, as PNGs drawn four pixels to a point.
 let forkPictureNames = ["truck-0", "truck-1", "truck-2", "truck-3", "snowcat-0", "snowcat-1", "snowcat-2", "snowcat-3", "sausage-base",
                         "snowman-1", "snowman-2", "snowman-3", "snowman-4-0", "snowman-4-1", "snowman-4-2", "snowman-4-3", "snowman-4-4",
-                        "snowman-4-5", "gift", "crack-0", "crack-1", "crack-2"]
+                        "snowman-4-5", "gift", "crack-0", "crack-1", "crack-2", "frost-0", "frost-1"]
 /// Where the snowmen's pictures start: one, two and three balls, then dressed in each of six outfits.
 private let snowmanFirstPicture = 9
 
@@ -5777,7 +5777,6 @@ fileprivate struct ForkVeil {
     let rows: Int
     var cover: [Float]
     var delay: [Float]
-    var sparkles: [(SIMD2<Float>, Float)]
     var age: Float = 0
     let life: Float
     var cursor: SIMD2<Float>?
@@ -5795,9 +5794,11 @@ private enum HavocRules {
     static let crackSize: Float = 160
     static let crackScale: Float = 2.2
     static let crackLife: Float = 6
-    static let cell: Float = 70
+    static let cell: Float = 40
+    static let frostPicture = 22
+    static let fernSize: Float = 256
     static let covering: Float = 0.8
-    static let rub: Float = 70
+    static let rub: Float = 75
     static let quake: Float = 2.2
 }
 
@@ -5817,23 +5818,16 @@ extension SnowSimulation {
         let columns = Int((width / cell).rounded(.up)) + 1, rows = Int((height / cell).rounded(.up)) + 1
         let middle = SIMD2(width / 2, height / 2)
         let reach = max(forkLength(middle), 1)
-        var delay: [Float] = [], sparkles: [(SIMD2<Float>, Float)] = []
+        var delay: [Float] = []
         for row in 0..<rows {
             for column in 0..<columns {
                 let at = SIMD2(Float(column) * cell, Float(row) * cell)
                 let fromMiddle: Float = forkLength(at - middle) / reach
                 let t: Float = kind == .frost ? 1 - min(fromMiddle, 1) : at.x / max(width, 1)
                 delay.append(t * HavocRules.covering + random.range(0, 0.15))
-                if kind == .frost {
-                    for _ in 0..<3 {
-                        let offset = SIMD2(random.range(-cell, cell), random.range(-cell, cell)) * 0.5
-                        sparkles.append((at + offset, random.range(1.2, 3.2)))
-                    }
-                }
             }
         }
-        self.veil = ForkVeil(kind: kind, columns: columns, rows: rows, cover: Array(repeating: 1, count: columns * rows), delay: delay,
-                             sparkles: sparkles, life: seconds)
+        self.veil = ForkVeil(kind: kind, columns: columns, rows: rows, cover: Array(repeating: 1, count: columns * rows), delay: delay, life: seconds)
         stirred()
     }
 
@@ -5878,11 +5872,45 @@ extension SnowSimulation {
     }
 
     fileprivate var havocSpriteCount: Int {
-        (veil.map { $0.cover.count * 2 + $0.sparkles.count } ?? 0) + shields.count * 30
+        (veil.map { $0.cover.count } ?? 0) + shields.count * 30
+    }
+
+    /// How much of the veil is left around `point`, within `reach`, 0 to 1.
+    private func veilLeft(at point: SIMD2<Float>, reach: Float) -> Float {
+        guard let veil else { return 0 }
+        let cell = HavocRules.cell
+        var sum: Float = 0, n: Float = 0
+        for row in 0..<veil.rows {
+            for column in 0..<veil.columns where forkLength(SIMD2(Float(column) * cell, Float(row) * cell) - point) < reach {
+                let i = row * veil.columns + column
+                sum += veil.cover[i] * min(max((veil.age - veil.delay[i]) / 0.35, 0), 1)
+                n += 1
+            }
+        }
+        return n > 0 ? sum / n : 0
     }
 
     fileprivate var havocPictures: [PictureSprite] {
-        cracks.map { crack in
+        // Frost ferns grow from the corners while the frost there is not rubbed off.
+        var ferns: [PictureSprite] = []
+        if veil?.kind == .frost {
+            let w = width, h = height
+            let scale = min(w, h) * 0.55 / HavocRules.fernSize
+            let half = HavocRules.fernSize * scale / 2
+            let corners: [(SIMD2<Float>, Float, Bool, SIMD2<Float>)] = [
+                (SIMD2(half, 0), 0, false, SIMD2(0, 0)),
+                (SIMD2(w - half, 0), 0, true, SIMD2(w, 0)),
+                (SIMD2(w - half, h), .pi, false, SIMD2(w, h)),
+                (SIMD2(half, h), .pi, true, SIMD2(0, h)),
+            ]
+            for (k, corner) in corners.enumerated() {
+                let toward = (SIMD2(w / 2, h / 2) - corner.3) * 0.18
+                if veilLeft(at: corner.3 + toward, reach: half * 0.9) > 0.45 {
+                    ferns.append(PictureSprite(picture: HavocRules.frostPicture + k % 2, anchor: corner.0, angle: corner.1, flipped: corner.2, scale: scale))
+                }
+            }
+        }
+        return ferns + cracks.map { crack in
             let down = HavocRules.crackSize * HavocRules.crackScale / 2
             let anchor = crack.at + SIMD2(down * sin(crack.angle), -down * cos(crack.angle))
             return PictureSprite(picture: crack.picture, anchor: anchor, angle: crack.angle, flipped: false, scale: HavocRules.crackScale)
@@ -5975,30 +6003,19 @@ extension SnowSimulation {
             }
         }
         guard let veil else { return count }
+        // Many wide, faint patches overlapping, so together they make an even haze with no spots, rubbed off softly.
         let cell = HavocRules.cell
         let frost = veil.kind == .frost
-        let tint: SIMD3<Float> = frost ? SIMD3(0.72, 0.88, 1) : SIMD3(0.97, 0.98, 1)
-        let inner: SIMD3<Float> = frost ? SIMD3(0.88, 0.96, 1) : SIMD3(1, 1, 1)
-        let alpha: Float = frost ? 0.62 : 0.96, size = cell * (frost ? 1.05 : 1.15)
-        func cover(_ i: Int) -> Float { veil.cover[i] * min(max((veil.age - veil.delay[i]) / 0.35, 0), 1) }
+        let tint: SIMD3<Float> = frost ? SIMD3(0.78, 0.9, 1) : SIMD3(0.97, 0.98, 1)
+        let alpha: Float = frost ? 0.1 : 0.45
         for row in 0..<veil.rows {
             for column in 0..<veil.columns {
                 let i = row * veil.columns + column
-                let c = cover(i)
+                let grown: Float = min(max((veil.age - veil.delay[i]) / 0.35, 0), 1)
+                let c = veil.cover[i] * grown
                 guard c > 0.01 else { continue }
-                let at = SIMD2(Float(column) * cell, Float(row) * cell)
-                push(tinted(at, size, alpha * c, 0.95, tint))
-                let wobble = sin(veil.age * 2 + Float(i)) * 6
-                push(tinted(at + SIMD2(wobble, -wobble * 0.5), size * 0.55, alpha * c * 0.6, 0.7, inner))
+                push(tinted(SIMD2(Float(column) * cell, Float(row) * cell), cell * 2.4, alpha * c, 1, tint))
             }
-        }
-        for (k, sparkle) in veil.sparkles.enumerated() {
-            let column = min(max(Int((sparkle.0.x / cell).rounded()), 0), veil.columns - 1)
-            let row = min(max(Int((sparkle.0.y / cell).rounded()), 0), veil.rows - 1)
-            let c = cover(row * veil.columns + column)
-            guard c > 0.05 else { continue }
-            let twinkle = 0.55 + 0.45 * sin(veil.age * 3 + Float(k) * 1.7)
-            push(tinted(sparkle.0, sparkle.1, c * twinkle, -0.3, SIMD3(1, 1, 1)))
         }
         return count
     }

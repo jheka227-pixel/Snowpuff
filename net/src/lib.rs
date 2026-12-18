@@ -358,14 +358,18 @@ async fn welcome(room: Arc<Room>, connection: Connection) -> Result<()> {
         name,
     });
     // Throws go to everyone; who threw is who sent it, whatever it says.
-    let mut last = tokio::time::Instant::now() - Duration::from_secs(1);
+    // Fork: a bucket of throws that fills again one every 120 ms, so a few sent together (a hit and what it earned, a
+    // shotgun's three) all get through, while a script still can't flood the room.
+    let mut tokens: f64 = 8.0;
+    let mut last = tokio::time::Instant::now();
     while let Ok(wire) = read(&mut recv).await {
         if let Wire::Throw { at, .. } = wire {
-            // A snowball every 150 ms at most from anyone: as fast as one can click, not as fast as a script.
-            if last.elapsed() < Duration::from_millis(150) {
+            tokens = (tokens + last.elapsed().as_secs_f64() / 0.12).min(8.0);
+            last = tokio::time::Instant::now();
+            if tokens < 1.0 {
                 continue;
             }
-            last = tokio::time::Instant::now();
+            tokens -= 1.0;
             let wire = Wire::Throw {
                 from: id.to_string(),
                 at: at.clone(),

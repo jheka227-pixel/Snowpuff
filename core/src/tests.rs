@@ -1720,3 +1720,16 @@ fn a_room_counts_hits_to_a_round_won_and_starts_another() {
     room.take(Heard::Closed { full: true }, 31.0);
     assert!(matches!(room.state, State::Failed(_)) && room.players.is_empty());
 }
+
+#[test]
+fn what_a_player_says_goes_together_a_few_times_a_second() {
+    use crate::snowman::room::Room;
+    let mut room = Room::default();
+    room.send("a");
+    assert_eq!(room.flush(1.0).as_deref(), Some("a"));
+    room.send("b");
+    room.send("c");
+    assert_eq!(room.flush(1.1), None, "too soon");
+    assert_eq!(room.flush(1.3).as_deref(), Some("b|c"));
+    assert_eq!(room.flush(2.0), None, "nothing waits");
+}

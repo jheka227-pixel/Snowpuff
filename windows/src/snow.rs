@@ -686,7 +686,7 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
             for screen in &mut screens {
                 screen.tick_picture(&gpu, settings.wallpaper, fighting, &mut room, hint, seconds);
                 for hit in screen.take_hits() {
-                    snowpuff_net::play::throw(&hit);
+                    room.send(hit);
                 }
             }
             // Fork: the battle. Shift+Ctrl-clicks throw the strongest super snowball there is; an avalanche from a friend
@@ -732,7 +732,7 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
             for point in clicks::take_gift_hits() {
                 if screens.iter_mut().any(|screen| screen.open_gift(point)) {
                     for told in room.open_gift(seconds) {
-                        snowpuff_net::play::throw(&told);
+                        room.send(told);
                     }
                 }
             }
@@ -770,6 +770,7 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                     let _ = screens.iter_mut().any(|screen| screen.click_snowman(point));
                 }
             }
+            fight::flush(&mut room, seconds);
             for point in clicks::take_knocks() {
                 let _ = screens.iter_mut().any(|screen| screen.knock_snowman(point));
             }
@@ -782,7 +783,7 @@ fn run_loop(commands: &Receiver<Command>, links: &Links, mut settings: Settings)
                 if room.me().is_some()
                     && let Some(to) = screens.iter().find_map(|screen| screen.player_at(point))
                 {
-                    fight::send_sausage(&to);
+                    fight::send_sausage(&mut room, &to);
                 }
             }
             for from in fight::take_sausages() {
