@@ -530,9 +530,12 @@ enum SnowmanArt {
     private static func drawHat(_ context: CGContext, colors hat: [CGFloat]) {
         // The red cone flops over to his right, the pompom at its tip.
         let cone = CGMutablePath()
-        cone.move(to: CGPoint(x: -0.1, y: 0.015))
-        cone.addCurve(to: CGPoint(x: -0.14, y: 0.205), control1: CGPoint(x: -0.095, y: 0.11), control2: CGPoint(x: -0.06, y: 0.21))
-        cone.addCurve(to: CGPoint(x: 0.1, y: 0.015), control1: CGPoint(x: -0.02, y: 0.25), control2: CGPoint(x: 0.09, y: 0.16))
+        // Fork: the cone bends over into the pompom, its tip under it, as on Windows.
+        cone.move(to: CGPoint(x: -0.0969, y: 0.0158))
+        cone.addCurve(to: CGPoint(x: -0.124, y: 0.1701), control1: CGPoint(x: -0.0924, y: 0.0794), control2: CGPoint(x: -0.106, y: 0.1429))
+        cone.addCurve(to: CGPoint(x: -0.1467, y: 0.1996), control1: CGPoint(x: -0.1331, y: 0.1838), control2: CGPoint(x: -0.1421, y: 0.1928))
+        cone.addCurve(to: CGPoint(x: 0.0071, y: 0.2019), control1: CGPoint(x: -0.1014, y: 0.2382), control2: CGPoint(x: -0.0336, y: 0.2337))
+        cone.addCurve(to: CGPoint(x: 0.1112, y: 0.0158), control1: CGPoint(x: 0.0705, y: 0.152), control2: CGPoint(x: 0.1021, y: 0.0794))
         cone.closeSubpath()
         context.saveGState()
         context.addPath(cone)
@@ -540,7 +543,7 @@ enum SnowmanArt {
         let light = color(hat[0], hat[1], hat[2]), middle = color(hat[3], hat[4], hat[5]), dark = color(hat[6], hat[7], hat[8])
         let colors = [light, middle, dark] as CFArray
         if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 0.55, 1]) {
-            context.drawLinearGradient(gradient, start: CGPoint(x: -0.08, y: 0.16), end: CGPoint(x: 0.1, y: 0.0), options: [])
+            context.drawLinearGradient(gradient, start: CGPoint(x: -0.1195, y: 0.2019), end: CGPoint(x: 0.1067, y: 0.0158), options: [])
         }
         context.restoreGState()
         // The white fur brim and the pompom.
